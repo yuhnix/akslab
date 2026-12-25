@@ -1,0 +1,20 @@
+# One AKS session that publishes an application on an address of its own.
+schemaVersion: 1
+id: aks-public-address
+include: [aks-nodes, aks-load-balancer]
+version: 1
+expensive: false
+# Added to the TTL to cover deletion time after the deadline.
+marginMinutes: 60
+components:
+  - id: application-public-ip
+    title: Public IPv4 address of the application
+    mandatory: true
+    meter:
+      region: session
+      serviceName: Virtual Network
+      productName: IP Addresses
+      meterName: Standard IPv4 Static Public IP
+      unitOfMeasure: 1 Hour
+    quantity: { per: hour, count: "1" }
+excluded: []

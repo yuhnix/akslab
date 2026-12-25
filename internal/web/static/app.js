@@ -57,7 +57,7 @@ function duration(minutes) {
   const hours = Math.floor(minutes / 60), rest = Math.round(minutes % 60);
   return [hours && hours + ' h', (rest || !hours) && rest + ' min'].filter(Boolean).join(' ');
 }
-const kinds = { 'break-fix': 'Incident', build: 'Build', 'day-2': 'Day 2' };
+const kinds = { 'break-fix': 'Incident', build: 'Build', 'day-2': 'Day 2', request: 'Customer request' };
 const scenario = (id) => catalog.scenarios.find((s) => s.id === id);
 const busy = () => Boolean(state.job && state.job.running);
 

@@ -1,5 +1,5 @@
-// Package fault runs a scenario's trusted setup operations and proves that the
-// intended starting fault is really there before the exercise begins.
+// Package fault runs a scenario's trusted setup operations and proves the intended
+// starting state before the exercise begins: a fault, or for a request its absence.
 package fault
 
 import (
@@ -129,6 +129,7 @@ type observation func(ctx context.Context, t Target, p catalog.Params) (settled 
 var conditions = map[string]observation{
 	"registryAuthenticationFailure": registryAuthenticationFailure,
 	"podEvent":                      podEvent,
+	"workloadHealthy":               workloadHealthy,
 	"disruptionBlocked":             disruptionBlocked,
 	"subnetExhausted":               subnetExhausted,
 	"managementPathBroken":          managementPathBroken,
@@ -202,6 +203,16 @@ func podEvent(ctx context.Context, t Target, p catalog.Params) (bool, string, er
 	w := t.Scenario.Spec.Workload
 	match, last, err := kubernetes.PodEvent(ctx, t.Kube, w.Namespace, w.Deployment, p.Reason, regexp.MustCompile(p.Pattern))
 	return match != "", last, err
+}
+
+// workloadHealthy: nothing is broken. A request starts from a working environment.
+func workloadHealthy(ctx context.Context, t Target, _ catalog.Params) (bool, string, error) {
+	st, err := t.deployment(ctx)
+	if err != nil {
+		return false, "", err
+	}
+	want := t.Scenario.Spec.Workload.Replicas
+	return st.Current && st.Ready >= want, fmt.Sprintf("%d of %d replicas ready", st.Ready, want), nil
 }
 
 // disruptionBlocked: the workload is healthy, yet no Pod may be evicted.

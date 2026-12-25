@@ -143,6 +143,16 @@ type Params struct {
 	FQDN              string `yaml:"fqdn"`
 	Port              int    `yaml:"port"`
 	AllowMoreReplicas bool   `yaml:"allowMoreReplicas"`
+	Volume            string `yaml:"volume"`
+	MinGiB            int    `yaml:"minGiB"`
+	CIDR              string `yaml:"cidr"`
+	Channel           string `yaml:"channel"`
+	NodeChannel       string `yaml:"nodeChannel"`
+	Schedule          string `yaml:"schedule"`
+	Day               string `yaml:"day"`
+	Start             string `yaml:"start"`
+	UTCOffset         string `yaml:"utcOffset"`
+	Hours             int    `yaml:"hours"`
 }
 
 // ResourceKeys returns the output resources the parameters refer to.

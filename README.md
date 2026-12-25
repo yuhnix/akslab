@@ -8,7 +8,7 @@ removes everything.
 > [!WARNING]
 > **Pre-release.** Everything that can be tested without Azure is tested. No
 > scenario has been accepted on live Azure yet, so all are marked `experimental` and
-> there is no release. AKS-002 to AKS-010 have never been deployed at all. See
+> there is no release. AKS-002 to AKS-013 have never been deployed at all. See
 > [what is verified](#what-is-verified).
 
 > [!IMPORTANT]
@@ -44,6 +44,12 @@ computer can open. You still investigate and repair with your own tools.
 | AKS-008 | Private and Unreachable | networking | incident | advanced | EUR 1.40 |
 | AKS-009 | No Way Out | networking | incident | advanced | EUR 2.90 |
 | AKS-010 | Hub-Spoke Platform | networking | build | advanced | EUR 4.10 |
+| AKS-011 | One Folder for All | storage | request | beginner | EUR 1.00 |
+| AKS-012 | Only on Sunday Night | operations | request | intermediate | EUR 1.00 |
+| AKS-013 | Partners Only | networking | request | intermediate | EUR 1.00 |
+
+In an *incident* something is broken. In a *request* everything works, and a customer
+wants something new: you choose the design, and the running application must stay healthy.
 
 Estimates are for a lifetime of two hours, or three for AKS-007 and AKS-010
 (`--ttl 3h`), in West Europe on 25 December 2026, including 21% tax and a cleanup margin. AKS-009 and
@@ -80,7 +86,7 @@ Then follow [getting started](docs/getting-started.md).
 | CLI, session states, cost math, ownership checks | tested | start and destroy, once per backend, with AKS-001 |
 | Terraform and Bicep: valid, same inputs, same key settings | tested | AKS-001 deployed once per backend (2026-12-25); the others **not yet** |
 | AKS-001: fault, validation, forbidden workarounds | simulated | fault and pre-repair score (15/100) shown; repair and workarounds **not yet** |
-| AKS-002 to AKS-010: the same | simulated | **not yet** |
+| AKS-002 to AKS-013: the same | simulated | **not yet** |
 | Expiry service: script against simulated Azure, registry against Azurite | tested | installed and sweeping; removal of an expired lab **not yet** |
 | Real cost compared with the estimate | – | **not yet** |
 

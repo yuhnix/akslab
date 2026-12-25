@@ -330,6 +330,8 @@ func TestScenariosDoNotContainTheirSolution(t *testing.T) {
 		"aks-008-private-unreachable": {"virtual_network_link", "virtualNetworkLinks"},
 		"aks-009-no-way-out":          {"prices.azure.com"},
 		"aks-010-hub-spoke":           {"hub-to-data", "data-to-hub", "NetworkRule", "network_rule_collection"},
+		"aks-012-sunday-night":        {"maintenance", "upgrade"},
+		"aks-013-partners-only":       {"public_ip", "publicIPAddresses"},
 	} {
 		for _, file := range []string{"terraform/main.tf", "bicep/main.bicep"} {
 			raw, err := fs.ReadFile(akslab.Assets, "scenarios/"+dir+"/"+file)

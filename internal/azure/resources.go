@@ -321,6 +321,10 @@ type Cluster struct {
 			PluginMode   string `json:"networkPluginMode"`
 			OutboundType string `json:"outboundType"`
 		} `json:"networkProfile"`
+		AutoUpgrade struct {
+			Channel       string `json:"upgradeChannel"`
+			NodeOSChannel string `json:"nodeOSUpgradeChannel"`
+		} `json:"autoUpgradeProfile"`
 		AgentPools      []AgentPool `json:"agentPoolProfiles"`
 		IdentityProfile map[string]struct {
 			ObjectID string `json:"objectId"`

@@ -23,6 +23,12 @@ func initialState(s *labtest.Site) error {
 	return expectInitialState(context.Background(), target, p)
 }
 
+// broken lists states in which a customer request must not start.
+var broken = map[string]func(*labtest.Site){
+	"not running": func(s *labtest.Site) { s.Stuck("Unhealthy", "x") },
+	"one replica": func(s *labtest.Site) { s.Running("system-0") },
+}
+
 // wrong lists, per scenario, states that must not be offered as the exercise.
 var wrong = map[string]map[string]func(*labtest.Site){
 	"aks-002": {
@@ -65,6 +71,9 @@ var wrong = map[string]map[string]func(*labtest.Site){
 		"works":       func(s *labtest.Site) { s.Running("system-0") },
 		"name exists": func(s *labtest.Site) { s.Stuck("Unhealthy", "cannot reach the order data: curl exit 28, HTTP 000") },
 	},
+	"aks-011": broken,
+	"aks-012": broken,
+	"aks-013": broken,
 }
 
 func TestInitialStates(t *testing.T) {

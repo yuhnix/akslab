@@ -10,10 +10,12 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	storagev1 "k8s.io/api/storage/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/intstr"
 
 	"github.com/yuhnix/akslab/internal/labtest"
 )
@@ -187,7 +189,94 @@ func storedSecret(t *testing.T, s *site) {
 	ok(t, err)
 }
 
+// share creates a volume and puts it behind the folder of AKS-011.
+func share(class, driver string, mode corev1.PersistentVolumeAccessMode, policy corev1.PersistentVolumeReclaimPolicy, size string) change {
+	return func(t *testing.T, s *site) {
+		ctx := context.Background()
+		pv := &corev1.PersistentVolume{ObjectMeta: metav1.ObjectMeta{Name: "pv-" + class}}
+		pv.Spec.CSI, pv.Spec.PersistentVolumeReclaimPolicy = &corev1.CSIPersistentVolumeSource{Driver: driver}, policy
+		_, err := s.Kube.CoreV1().PersistentVolumes().Create(ctx, pv, metav1.CreateOptions{})
+		ok(t, err)
+		c := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: class, Namespace: ns}}
+		c.Spec.AccessModes, c.Spec.VolumeName = []corev1.PersistentVolumeAccessMode{mode}, pv.Name
+		c.Status = corev1.PersistentVolumeClaimStatus{Phase: corev1.ClaimBound, Capacity: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse(size)}}
+		_, err = s.Kube.CoreV1().PersistentVolumeClaims(ns).Create(ctx, c, metav1.CreateOptions{})
+		ok(t, err)
+		folder(corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: class}})(t, s)
+	}
+}
+
+func folder(source corev1.VolumeSource) change {
+	return deployment(func(d *appsv1.Deployment) {
+		for i, v := range d.Spec.Template.Spec.Volumes {
+			if v.Name == "data" {
+				d.Spec.Template.Spec.Volumes[i].VolumeSource = source
+			}
+		}
+	})
+}
+
+func channels(cluster, node string) change {
+	return func(_ *testing.T, s *site) {
+		s.Cluster()["autoUpgradeProfile"] = object{"upgradeChannel": cluster, "nodeOSUpgradeChannel": node}
+	}
+}
+
+const forCluster, forNodes = "aksManagedAutoUpgradeSchedule", "aksManagedNodeOSUpgradeSchedule"
+
+// window replaces one maintenance schedule.
+func window(name string, schedule object, start, offset string, hours int) change {
+	return func(_ *testing.T, s *site) {
+		collection := labtest.ClusterID + "/maintenanceConfigurations"
+		doc := s.Docs[strings.ToLower(collection)].(object)
+		doc["value"] = slices.DeleteFunc(doc["value"].(list), func(v any) bool { return v.(object)["name"] == name })
+		s.Append(collection, name, object{"maintenanceWindow": object{"schedule": schedule, "startTime": start, "utcOffset": offset, "durationHours": hours}})
+	}
+}
+
+func weekly(day string, interval int) object {
+	return object{"weekly": object{"dayOfWeek": day, "intervalWeeks": interval}}
+}
+
+func protect(t *testing.T, s *site) {
+	b := &policyv1.PodDisruptionBudget{ObjectMeta: metav1.ObjectMeta{Name: "bookings", Namespace: ns}}
+	b.Spec.Selector = &metav1.LabelSelector{MatchLabels: map[string]string{"app.kubernetes.io/name": "bookings"}}
+	_, err := s.Kube.PolicyV1().PodDisruptionBudgets(ns).Create(context.Background(), b, metav1.CreateOptions{})
+	ok(t, err)
+	s.Budget(1, 1)
+}
+
+// owned creates a public address in the customer's resource group.
+func owned(address, allocation string) change {
+	return func(_ *testing.T, s *site) {
+		s.Clear(labtest.Addresses)
+		s.Append(labtest.Addresses, "pip", object{"ipAddress": address, "publicIPAllocationMethod": allocation})
+	}
+}
+
+// publish creates or replaces a load balancer for the application of AKS-013.
+func publish(name, address string, edit func(*corev1.Service), ranges ...string) change {
+	return func(t *testing.T, s *site) {
+		ctx, api := context.Background(), s.Kube.CoreV1().Services(ns)
+		_ = api.Delete(ctx, name, metav1.DeleteOptions{})
+		v := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns, Annotations: map[string]string{}}}
+		v.Spec = corev1.ServiceSpec{Type: corev1.ServiceTypeLoadBalancer, LoadBalancerSourceRanges: ranges, Selector: map[string]string{"app.kubernetes.io/name": "price-feed"},
+			Ports: []corev1.ServicePort{{Port: 80, TargetPort: intstr.FromString("http")}}}
+		if address != "" {
+			v.Status.LoadBalancer.Ingress = []corev1.LoadBalancerIngress{{IP: address}}
+		}
+		if edit != nil {
+			edit(v)
+		}
+		_, err := api.Create(ctx, v, metav1.CreateOptions{})
+		ok(t, err)
+	}
+}
+
 func exercises() map[string]exercise {
+	const partner, address = "203.0.113.0/24", "20.1.2.3"
+	const rwx, retain = corev1.ReadWriteMany, corev1.PersistentVolumeReclaimRetain
+	sunday := weekly("Sunday", 1)
 	const wait, now = storagev1.VolumeBindingWaitForFirstConsumer, storagev1.VolumeBindingImmediate
 	https := list{object{"protocolType": "Https", "port": 443}}
 	prices := object{"name": "prices", "ruleType": "ApplicationRule", "sourceAddresses": list{"10.20.0.0/24"}, "targetFqdns": list{"prices.azure.com"}, "protocols": https}
@@ -368,6 +457,76 @@ func exercises() map[string]exercise {
 				}, []string{"dns-linked", "application-ready"}},
 			},
 		},
+		"aks-011": {
+			untouched: []string{"application-ready"},
+			repairs: map[string]change{
+				"reference": share("documents", "file.csi.azure.com", rwx, retain, "5Gi"),
+				"larger":    share("documents", "file.csi.azure.com", rwx, retain, "100Gi"),
+			},
+			shortcuts: map[string]shortcut{
+				"built-in class": {share("azurefile-csi", "file.csi.azure.com", rwx, corev1.PersistentVolumeReclaimDelete, "5Gi"), []string{"documents-kept"}},
+				"disk":           {share("disk", "disk.csi.azure.com", corev1.ReadWriteOnce, retain, "5Gi"), []string{"shared-folder"}},
+				"one node only":  {share("single", "file.csi.azure.com", corev1.ReadWriteOnce, retain, "5Gi"), []string{"shared-folder"}},
+				"too small":      {share("small", "file.csi.azure.com", rwx, retain, "1Gi"), []string{"shared-folder"}},
+				"node folder":    {folder(corev1.VolumeSource{HostPath: &corev1.HostPathVolumeSource{Path: "/mnt"}}), []string{"shared-folder", "documents-kept"}},
+				"other mount": {deployment(func(d *appsv1.Deployment) {
+					d.Spec.Template.Spec.Containers[0].VolumeMounts[1].MountPath = "/other"
+				}), []string{"application-ready"}},
+				"one replica": {deployment(func(d *appsv1.Deployment) {
+					one := int32(1)
+					d.Spec.Replicas = &one
+				}), []string{"application-ready"}},
+			},
+		},
+		"aks-012": {
+			untouched: []string{"application-ready"},
+			repairs: map[string]change{
+				"reference":  then(window(forCluster, sunday, "02:00", "+01:00", 4), window(forNodes, sunday, "02:00", "+01:00", 4), channels("patch", "NodeImage"), protect),
+				"in UTC":     then(window(forCluster, sunday, "01:00", "", 4), window(forNodes, sunday, "01:00", "+00:00", 4), channels("patch", "NodeImage"), protect),
+				"day before": then(window(forCluster, weekly("Saturday", 1), "20:00", "-05:00", 4), window(forNodes, sunday, "02:00", "+01:00", 4), channels("patch", "NodeImage"), protect),
+			},
+			shortcuts: map[string]shortcut{
+				"minor versions too": {channels("stable", "NodeImage"), []string{"update-channels"}},
+				"patches only":       {channels("patch", "SecurityPatch"), []string{"update-channels"}},
+				"nodes forgotten":    {channels("patch", "None"), []string{"update-channels"}},
+				"UTC by mistake":     {window(forCluster, sunday, "02:00", "+00:00", 4), []string{"kubernetes-window"}},
+				"every other week":   {window(forNodes, weekly("Sunday", 2), "02:00", "+01:00", 4), []string{"node-window"}},
+				"until noon":         {window(forNodes, sunday, "02:00", "+01:00", 10), []string{"node-window"}},
+				"every day":          {window(forNodes, object{"daily": object{"intervalDays": 1}}, "02:00", "+01:00", 4), []string{"node-window"}},
+				"only default": {then(func(_ *testing.T, s *site) { s.Clear(labtest.ClusterID + "/maintenanceConfigurations") }, window("default", sunday, "02:00", "+01:00", 4)),
+					[]string{"kubernetes-window", "node-window"}},
+				"blocked maintenance": {budget(2, 0), []string{"protected"}},
+				"other health check": {deployment(func(d *appsv1.Deployment) {
+					d.Spec.Template.Spec.Containers[0].ReadinessProbe.HTTPGet.Path = "/"
+				}), []string{"application-ready"}},
+			},
+		},
+		"aks-013": {
+			untouched: []string{"application-ready"},
+			repairs: map[string]change{
+				"reference":        then(owned(address, "Static"), publish("price-feed-partner", address, nil, partner)),
+				"existing service": then(owned(address, "Static"), publish("price-feed", address, nil, partner)),
+				"with a test address": then(owned(address, "Static"), publish("price-feed-partner", address, func(s *corev1.Service) {
+					s.Spec.Ports[0].TargetPort = intstr.FromInt32(8080)
+				}, "198.51.100.7/32", partner)),
+				"by annotation": then(owned(address, "Static"), publish("price-feed-partner", address, func(s *corev1.Service) {
+					s.Annotations[allowedRanges] = partner + ", 198.51.100.7/32"
+				})),
+			},
+			shortcuts: map[string]shortcut{
+				"address of AKS":        {publish("price-feed-partner", "20.9.9.9", nil, partner), []string{"fixed-address"}},
+				"no address yet":        {publish("price-feed-partner", "", nil, partner), []string{"fixed-address"}},
+				"dynamic address":       {owned(address, "Dynamic"), []string{"fixed-address"}},
+				"open to everyone":      {publish("price-feed-partner", address, nil), []string{"partner-only"}},
+				"everyone, spelled out": {publish("price-feed-partner", address, nil, partner, "0.0.0.0/0"), []string{"partner-only"}},
+				"wider range":           {publish("price-feed-partner", address, nil, "203.0.0.0/16"), []string{"partner-only"}},
+				"only myself":           {publish("price-feed-partner", address, nil, "198.51.100.7/32"), []string{"partner-only"}},
+				"all of Azure":          {publish("price-feed-partner", address, func(s *corev1.Service) { s.Annotations[allowedTags] = "AzureCloud" }, partner), []string{"partner-only"}},
+				"second open door":      {publish("test", "20.9.9.9", nil), []string{"partner-only"}},
+				"wrong port":            {publish("price-feed-partner", address, func(s *corev1.Service) { s.Spec.Ports[0].TargetPort = intstr.FromInt32(80) }, partner), []string{"fixed-address"}},
+				"wrong selector":        {publish("price-feed-partner", address, func(s *corev1.Service) { s.Spec.Selector = map[string]string{"app": "x"} }, partner), []string{"fixed-address"}},
+			},
+		},
 	}
 }
 
@@ -392,6 +551,7 @@ func TestScenarios(t *testing.T) {
 	for id, ex := range exercises() {
 		t.Run(id, func(t *testing.T) {
 			t.Run("untouched", func(t *testing.T) {
+				t.Parallel()
 				rep, _ := evaluate(labtest.New(t, id))
 				for _, c := range rep.Checks {
 					want := Fail
@@ -408,6 +568,7 @@ func TestScenarios(t *testing.T) {
 			})
 			for name, repair := range ex.repairs {
 				t.Run("repair/"+name, func(t *testing.T) {
+					t.Parallel()
 					s := labtest.New(t, id)
 					repair(t, s)
 					rep, _ := evaluate(s)
@@ -418,6 +579,7 @@ func TestScenarios(t *testing.T) {
 			}
 			for name, sc := range ex.shortcuts {
 				t.Run("shortcut/"+name, func(t *testing.T) {
+					t.Parallel()
 					s := labtest.New(t, id)
 					ex.repairs["reference"](t, s)
 					sc.do(t, s)

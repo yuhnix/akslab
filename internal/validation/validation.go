@@ -104,7 +104,14 @@ var checks = map[string]checkFunc{
 	"kubernetes.noStoredSecrets":  noStoredSecrets,
 	"kubernetes.disruptionBudget": disruptionBudget,
 
+	"kubernetes.sharedVolume":   sharedVolume,
+	"kubernetes.volumeRetained": volumeRetained,
+	"kubernetes.sourceRanges":   sourceRanges,
+
 	"azure.aks.nodePool":           nodePool,
+	"azure.aks.upgradeChannels":    upgradeChannels,
+	"azure.aks.maintenanceWindow":  maintenanceWindow,
+	"azure.network.publicAddress":  publicAddress,
 	"azure.aks.systemPoolReserved": systemPoolReserved,
 	"azure.aks.subnetHeadroom":     subnetHeadroom,
 	"azure.aks.healthy":            clusterHealthy,

@@ -127,3 +127,23 @@ func TestDataActions(t *testing.T) {
 		t.Error("HasDataUnder")
 	}
 }
+
+func TestWeekMinuteIgnoresNotation(t *testing.T) {
+	want, err := WeekMinute("Sunday", "02:00", "+01:00")
+	if err != nil || want != 60 {
+		t.Fatalf("%d %v", want, err)
+	}
+	for _, m := range [][3]string{{"Sunday", "01:00", ""}, {"sunday", "01:00", "+00:00"}, {"Saturday", "20:00", "-05:00"}, {"Sunday", "06:30", "+05:30"}} {
+		if got, err := WeekMinute(m[0], m[1], m[2]); err != nil || got != want {
+			t.Errorf("%v: %d %v", m, got, err)
+		}
+	}
+	if got, _ := WeekMinute("Sunday", "00:30", "+01:00"); got != 7*24*60-30 {
+		t.Errorf("before the start of the week: %d", got)
+	}
+	for _, m := range [][3]string{{"Someday", "02:00", ""}, {"Sunday", "2 am", ""}, {"Sunday", "02:00", "CET"}} {
+		if _, err := WeekMinute(m[0], m[1], m[2]); err == nil {
+			t.Errorf("%v accepted", m)
+		}
+	}
+}

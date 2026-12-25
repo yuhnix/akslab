@@ -37,7 +37,7 @@ func workloadReady(ctx context.Context, t Target, p catalog.Params) (verdict, er
 		if err != nil {
 			return verdict{}, err
 		}
-		if changes := kubernetes.WorkloadChanges(original, current); len(changes) > 0 {
+		if changes := kubernetes.WorkloadChanges(original, current, p.Volume); len(changes) > 0 {
 			return fail("The application itself was changed. Restore its original definition and repair the platform around it.", changes...)
 		}
 		want := int32(1)
@@ -194,7 +194,7 @@ func disruptionBudget(ctx context.Context, t Target, _ catalog.Params) (verdict,
 		return verdict{}, err
 	}
 	if len(budgets) == 0 {
-		return fail("No disruption budget protects the application any more.")
+		return fail("No disruption budget protects the application.")
 	}
 	var evidence []string
 	for _, b := range budgets {

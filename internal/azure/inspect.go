@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // API versions of resources that are only inspected.
@@ -359,4 +360,67 @@ func (c *Client) PurgeVault(ctx context.Context, location, name, groupID string)
 		return errors.New("a deleted vault with this name belonged to another resource group")
 	}
 	return c.LRO(ctx, http.MethodPost, path+"/purge", apiKeyVault, nil, nil)
+}
+
+// MaintenanceWindow says when AKS may start a kind of automatic update.
+type MaintenanceWindow struct {
+	Schedule struct {
+		Weekly *struct {
+			Interval int    `json:"intervalWeeks"`
+			Day      string `json:"dayOfWeek"`
+		} `json:"weekly"`
+	} `json:"schedule"`
+	Hours     int    `json:"durationHours"`
+	StartTime string `json:"startTime"`
+	UTCOffset string `json:"utcOffset"`
+}
+
+// MaintenanceWindows returns the schedules of a cluster by lower-case name.
+func MaintenanceWindows(ctx context.Context, r Reader, clusterID string) (map[string]MaintenanceWindow, error) {
+	type config struct {
+		Name       string `json:"name"`
+		Properties struct {
+			Window MaintenanceWindow `json:"maintenanceWindow"`
+		} `json:"properties"`
+	}
+	all, err := readList[config](ctx, r, clusterID+"/maintenanceConfigurations", apiAKS)
+	out := map[string]MaintenanceWindow{}
+	for _, c := range all {
+		out[strings.ToLower(c.Name)] = c.Properties.Window
+	}
+	return out, err
+}
+
+// WeekMinute converts a weekly moment to minutes since Sunday 00:00 UTC, so that
+// the same moment is equal in every notation. No offset means UTC.
+func WeekMinute(day, clock, offset string) (int, error) {
+	const week = 7 * 24 * 60
+	if offset == "" {
+		offset = "+00:00"
+	}
+	at, err := time.Parse("15:04 -07:00", clock+" "+offset)
+	if err != nil {
+		return 0, err
+	}
+	_, east := at.Zone()
+	for d := time.Sunday; d <= time.Saturday; d++ {
+		if strings.EqualFold(d.String(), day) {
+			return (int(d)*24*60 + at.Hour()*60 + at.Minute() - east/60 + week) % week, nil
+		}
+	}
+	return 0, fmt.Errorf("unknown day %q", day)
+}
+
+// PublicAddress is a public IP address resource.
+type PublicAddress struct {
+	Name       string `json:"name"`
+	Properties struct {
+		Address    string `json:"ipAddress"`
+		Allocation string `json:"publicIPAllocationMethod"`
+	} `json:"properties"`
+}
+
+// PublicAddresses lists the public IP addresses in a resource group.
+func PublicAddresses(ctx context.Context, r Reader, groupID string) ([]PublicAddress, error) {
+	return readList[PublicAddress](ctx, r, groupID+"/providers/Microsoft.Network/publicIPAddresses", apiNetwork)
 }

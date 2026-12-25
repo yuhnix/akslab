@@ -46,6 +46,9 @@ func TestNoSpoilers(t *testing.T) {
 		"aks-008": {"link vnet create"},
 		"aks-009": {"add-filter-collection", "target-fqdns"},
 		"aks-010": {"peering create", "route create", "link vnet create"},
+		"aks-011": {"readwritemany", "reclaimpolicy: retain", "file.csi.azure.com"},
+		"aks-012": {"minavailable", "aksmanaged", "poddisruptionbudget"},
+		"aks-013": {"azure-pip-name", "sourceranges", "network contributor"},
 	}
 	c, err := Load(akslab.Assets)
 	if err != nil {

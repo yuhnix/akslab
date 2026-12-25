@@ -11,7 +11,10 @@ First implementation. Not accepted on live Azure.
 - Cloud-side expiry service with a session registry.
 - Retail estimates in EUR from the Azure Retail Prices API.
 - `akslab web`: an optional browser interface on the loopback address.
-- Ten scenarios, AKS-001 to AKS-010, all `experimental`: registry access, disks, node
+- Customer requests, a new kind of scenario in which nothing is broken: AKS-011 (shared
+  storage), AKS-012 (automatic updates in a maintenance window) and AKS-013 (a fixed
+  public address for one partner).
+- Ten other scenarios, AKS-001 to AKS-010, all `experimental`: registry access, disks, node
   pools, workload identity, address space, namespace access, upgrades, private
   clusters, firewall egress and hub-and-spoke networks.
 - Scenarios can use a private cluster, extra 2-vCPU nodes or VMs, a key vault, a

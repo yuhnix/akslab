@@ -9,7 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -50,6 +52,7 @@ var (
 	NSScope   = ClusterID + "/namespaces/" + Namespace
 	ZoneID    = NodeGroup + "/providers/Microsoft.Network/privateDnsZones/" + apiZone
 	DataZone  = network("privateDnsZones/data.akslab.internal")
+	Addresses = network("publicIPAddresses")
 )
 
 func network(name string) string { return Group + "/providers/Microsoft.Network/" + name }
@@ -76,10 +79,12 @@ type Site struct {
 	Secrets  map[string]string
 }
 
-// Catalog loads the embedded scenarios.
+var load = sync.OnceValues(func() (*catalog.Catalog, error) { return catalog.Load(akslab.Assets) })
+
+// Catalog returns the embedded scenarios. They are shared: do not change them.
 func Catalog(t *testing.T) *catalog.Catalog {
 	t.Helper()
-	cat, err := catalog.Load(akslab.Assets)
+	cat, err := load()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,10 +94,14 @@ func Catalog(t *testing.T) *catalog.Catalog {
 // New returns a site in the starting state of a scenario.
 func New(t *testing.T, id string) *Site {
 	t.Helper()
-	sc, err := Catalog(t).Get(id)
+	shared, err := Catalog(t).Get(id)
 	if err != nil {
 		t.Fatal(err)
 	}
+	own := *shared // tests shorten timeouts
+	own.Spec.Setup.Operations = slices.Clone(own.Spec.Setup.Operations)
+	own.Spec.Validation.Checks = slices.Clone(own.Spec.Validation.Checks)
+	sc := &own
 	s := &Site{T: t, Scenario: sc, Docs: map[string]any{}, Secrets: map[string]string{}, Kube: fake.NewClientset()}
 	res := map[string]session.Resource{
 		"identity":       {ResourceID: Group + "/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id", Name: "id", PrincipalID: Principal, ClientID: Client},
@@ -197,6 +206,11 @@ func (s *Site) azureBaseline() {
 		s.Docs[strings.ToLower(NodeGroup+"/providers/Microsoft.Network/privateDnsZones")] = Object{"value": List{Object{"id": ZoneID, "name": apiZone}}}
 		s.Link(ZoneID, VNet("aks"))
 		s.VM = Probe("", "000")
+	case "aks-012":
+		s.Cluster()["autoUpgradeProfile"] = Object{"upgradeChannel": "none", "nodeOSUpgradeChannel": "None"}
+		s.Clear(ClusterID + "/maintenanceConfigurations")
+	case "aks-013":
+		s.Clear(Addresses)
 	case "aks-009":
 		overlay["outboundType"] = "userDefinedRouting"
 		s.Route(nodes, "default", "0.0.0.0/0", "VirtualAppliance", FirewallIP)
@@ -277,6 +291,8 @@ func (s *Site) kubernetesBaseline() {
 		s.Stuck("Unhealthy", "Readiness probe failed: cannot reach prices.azure.com: curl exit 35, HTTP 000\n")
 	case "aks-010":
 		s.Stuck("Unhealthy", "Readiness probe failed: cannot reach the order data: curl exit 6, HTTP 000\n")
+	case "aks-011", "aks-012", "aks-013":
+		s.Running("system-0", "system-0")
 	}
 }
 

@@ -16,6 +16,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/kubernetes"
 )
 
@@ -87,8 +88,9 @@ func Original(manifest []byte, namespace, name string) (*appsv1.Deployment, erro
 
 // WorkloadChanges lists the parts of a Deployment that decide what the application
 // does and how it reports health, and that differ from the original. Placement,
-// resources and the claim behind a volume are the learner's to change.
-func WorkloadChanges(original, current *appsv1.Deployment) []string {
+// resources and the claim behind a volume are the learner's to change. So is the kind
+// of the volume named free, if any, which another check must then judge.
+func WorkloadChanges(original, current *appsv1.Deployment, free string) []string {
 	var out []string
 	want, got := original.Spec.Template.Spec, current.Spec.Template.Spec
 	differs := func(what string, a, b any) {
@@ -113,15 +115,23 @@ func WorkloadChanges(original, current *appsv1.Deployment) []string {
 	differs("host aliases", want.HostAliases, got.HostAliases)
 	differs("host network", want.HostNetwork, got.HostNetwork)
 	differs("DNS configuration", want.DNSConfig, got.DNSConfig)
-	differs("volumes", volumeSources(want.Volumes), volumeSources(got.Volumes))
+	before, after := volumeSources(want.Volumes), volumeSources(got.Volumes)
+	delete(before, free)
+	delete(after, free)
+	differs("volumes", before, after)
 	return out
 }
 
 func probeHandler(p *corev1.Probe) []string {
-	if p == nil || p.Exec == nil {
+	switch {
+	case p == nil:
 		return nil
+	case p.Exec != nil:
+		return p.Exec.Command
+	case p.HTTPGet != nil:
+		return []string{"GET", p.HTTPGet.Path, p.HTTPGet.Port.String()}
 	}
-	return p.Exec.Command
+	return []string{"other"}
 }
 
 // volumeSources summarizes volumes; a claim may be replaced by another claim.
@@ -144,6 +154,7 @@ func volumeSources(volumes []corev1.Volume) map[string]string {
 
 // Volume is the storage behind one claim of a Deployment.
 type Volume struct {
+	Name   string // in the Pod
 	Claim  corev1.PersistentVolumeClaim
 	Volume *corev1.PersistentVolume // nil while unbound
 	Class  *storagev1.StorageClass  // nil when it no longer exists
@@ -168,7 +179,7 @@ func WorkloadVolumes(ctx context.Context, c kubernetes.Interface, namespace, dep
 		if err != nil {
 			return nil, err
 		}
-		item := Volume{Claim: *claim}
+		item := Volume{Name: v.Name, Claim: *claim}
 		if claim.Spec.VolumeName != "" {
 			if item.Volume, err = c.CoreV1().PersistentVolumes().Get(ctx, claim.Spec.VolumeName, metav1.GetOptions{}); err != nil && !apierrors.IsNotFound(err) {
 				return nil, err
@@ -186,6 +197,35 @@ func WorkloadVolumes(ctx context.Context, c kubernetes.Interface, namespace, dep
 		out = append(out, item)
 	}
 	return out, nil
+}
+
+// ServiceReaches reports whether a port of a Service leads to the Ready Pods of a
+// Deployment.
+func ServiceReaches(ctx context.Context, c kubernetes.Interface, s *corev1.Service, deployment string, port int32) (bool, error) {
+	d, err := c.AppsV1().Deployments(s.Namespace).Get(ctx, deployment, metav1.GetOptions{})
+	if err != nil {
+		return false, err
+	}
+	if len(s.Spec.Selector) == 0 || !labels.SelectorFromSet(s.Spec.Selector).Matches(labels.Set(d.Spec.Template.Labels)) || d.Status.ReadyReplicas == 0 {
+		return false, nil
+	}
+	for _, p := range s.Spec.Ports {
+		if p.Port != port {
+			continue
+		}
+		target := p.TargetPort
+		if target.Type == intstr.Int && target.IntVal == 0 {
+			target = intstr.FromInt32(p.Port)
+		}
+		for _, container := range d.Spec.Template.Spec.Containers {
+			for _, cp := range container.Ports {
+				if target.Type == intstr.String && target.StrVal == cp.Name || target.Type == intstr.Int && target.IntVal == cp.ContainerPort {
+					return true, nil
+				}
+			}
+		}
+	}
+	return false, nil
 }
 
 // Budgets returns the disruption budgets that select the Pods of a Deployment.

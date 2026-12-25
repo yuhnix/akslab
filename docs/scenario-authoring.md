@@ -5,7 +5,7 @@ A scenario is a directory in `scenarios/` that is built into the binary. Copy
 
 ```text
 scenario.yaml      metadata, limits, pricing profile, setup, checks (100 points)
-challenge.md       the ticket: symptoms, constraints, no cause
+challenge.md       the ticket: symptoms, constraints, no cause; or a customer's request
 hints.md           sections "## Hint 1", "## Hint 2", ... from vague to specific
 solution.md        cause, repair, why the shortcuts are wrong
 terraform/ bicep/  same resources, same inputs, one output named akslab
@@ -46,8 +46,13 @@ cannot be faked by changing the application.
   shortcut that weakens security must lose a required check.
 - **Separate FAIL and ERROR.** A timeout or 403 says nothing about the learner's work.
 - **No spoilers** in the title, challenge, check titles or failure messages.
-- **Prove the fault.** The last setup operation must establish the intended cause,
-  not merely that something is broken.
+- **Prove the start.** The last setup operation must establish the intended cause,
+  not merely that something is broken. In mode `request` nothing may be broken: use
+  the condition `workloadHealthy`.
+- **Requests** state wishes in the customer's words and every judged requirement in the
+  list below them, without naming the solution. One required check is that the
+  application still works. If the request changes a volume, name it in the parameter
+  `volume` of `kubernetes.workloadReady` and judge it in a check of its own.
 - **Cost.** Every billable resource is in the pricing profile. Expensive profiles
   need `expensive: true` and are refused by default.
 - **Cleanup.** Deleting the session group must remove everything. If a resource

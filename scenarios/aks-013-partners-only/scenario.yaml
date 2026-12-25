@@ -1,0 +1,88 @@
+apiVersion: akslab.io/v1alpha1
+kind: Scenario
+metadata:
+  id: aks-013
+  version: 0.1.0
+  title: Partners Only
+  category: networking
+  difficulty: intermediate
+  mode: request
+  status: experimental
+  summary: >-
+    A price feed is only reachable inside the cluster. The customer wants to open it to
+    one partner, on a public address that never changes, and to nobody else.
+spec:
+  estimatedMinutes: 45
+  backends: [terraform, bicep]
+  prerequisites:
+    providers:
+      - Microsoft.ContainerService
+      - Microsoft.Compute
+      - Microsoft.Network
+      - Microsoft.ManagedIdentity
+      - Microsoft.Storage
+    minimumSystemNodes: 1
+    nodeOsDiskSizeGb: 64
+    approvedNodeSkus: [Standard_D4as_v5, Standard_D4as_v6]
+  infrastructure:
+    terraform: terraform
+    bicep: bicep/main.bicep
+    summary: AKS (Free tier, one system node) with a running internal web application
+  limits:
+    defaultTtlMinutes: 120
+    maximumTtlMinutes: 240
+    costClass: basic
+  pricing:
+    profile: aks-public-address
+    assumptions:
+      internetEgressGiB: 1
+      loadBalancerDataGiB: 1
+  workload:
+    namespace: akslab-app
+    deployment: price-feed
+    serviceAccount: price-feed
+    replicas: 2
+  images:
+    # .NET sample web application (MIT), non-root, listens on 8080.
+    - name: app
+      source: mcr.microsoft.com/dotnet/samples@sha256:9628a62d214f693b20697c010ba90288a7b2ba0961ece490526e7a51d5a83877
+  setup:
+    operations:
+      - type: kubernetes.apply
+        params:
+          manifest: manifests/app.yaml
+      # A request starts from a working application.
+      - type: expectInitialState
+        params:
+          condition: workloadHealthy
+          timeoutSeconds: 600
+  validation:
+    checks:
+      - id: fixed-address
+        title: Published on an own fixed address
+        type: azure.network.publicAddress
+        points: 40
+        required: true
+        params:
+          port: 80
+          timeoutSeconds: 120
+      - id: partner-only
+        title: Only the partner has access
+        type: kubernetes.sourceRanges
+        points: 35
+        required: true
+        params:
+          cidr: 203.0.113.0/24
+      - id: application-ready
+        title: Application still ready
+        type: kubernetes.workloadReady
+        points: 25
+        required: true
+        params:
+          image: app
+          timeoutSeconds: 90
+          allowMoreReplicas: true
+  documents:
+    challenge: challenge.md
+    hints: hints.md
+    solution: solution.md

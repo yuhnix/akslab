@@ -2,7 +2,7 @@
 # Live acceptance of one scenario on one backend. THIS COSTS MONEY: it creates a
 # real AKS cluster in the enrolled subscription for one to two hours.
 #
-# Usage: AKSLAB_LIVE=yes scripts/live-acceptance.sh terraform|bicep [aks-001 ... aks-010]
+# Usage: AKSLAB_LIVE=yes scripts/live-acceptance.sh terraform|bicep [aks-001 ... aks-013]
 #
 # Needs an initialized AKSLab configuration with a healthy expiry service. The cost
 # limits of that configuration apply; this script never overrides them. Destruction
@@ -13,7 +13,7 @@ usage="usage: live-acceptance.sh terraform|bicep [aks-NNN]"
 backend=${1:?$usage}
 scenario=${2:-aks-001}
 [[ $backend == terraform || $backend == bicep ]] || { echo "unknown backend: $backend" >&2; exit 2; }
-[[ $scenario =~ ^aks-0(0[1-9]|10)$ ]] || { echo "$usage" >&2; exit 2; }
+[[ $scenario =~ ^aks-0(0[1-9]|1[0-3])$ ]] || { echo "$usage" >&2; exit 2; }
 [[ ${AKSLAB_LIVE:-} == yes ]] || { echo "refusing: set AKSLAB_LIVE=yes to approve a paid deployment" >&2; exit 3; }
 
 akslab=${AKSLAB_BIN:-bin/akslab}
@@ -161,6 +161,55 @@ repair_aks-010() {
   azg network route-table route create --route-table-name "$ROUTE_TABLE" -n cluster-network --address-prefix 10.20.0.0/16 \
     --next-hop-type VirtualAppliance --next-hop-ip-address "$firewall_ip" -o none
   allow orders --rule-name orders --rule-type NetworkRule --ip-protocols TCP --destination-addresses 10.40.0.0/24 --destination-ports 8080
+}
+
+repair_aks-011() {
+  kubectl apply -f - <<EOF
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata: {name: documents}
+provisioner: file.csi.azure.com
+parameters: {skuName: Standard_LRS}
+reclaimPolicy: Retain
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: documents, namespace: $NAMESPACE}
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: documents
+  resources: {requests: {storage: 5Gi}}
+EOF
+  kubectl -n "$NAMESPACE" patch deployment documents \
+    -p '{"spec":{"template":{"spec":{"volumes":[{"name":"data","emptyDir":null,"persistentVolumeClaim":{"claimName":"documents"}}]}}}}'
+}
+repair_aks-012() {
+  local schedule
+  for schedule in aksManagedAutoUpgradeSchedule aksManagedNodeOSUpgradeSchedule; do
+    azg aks maintenanceconfiguration add --cluster-name "$CLUSTER" --name "$schedule" --schedule-type Weekly \
+      --day-of-week Sunday --interval-weeks 1 --start-time 02:00 --utc-offset=+01:00 --duration 4 -o none
+  done
+  azg aks update -n "$CLUSTER" --auto-upgrade-channel patch --node-os-upgrade-channel NodeImage -o none
+  kubectl -n "$NAMESPACE" create poddisruptionbudget bookings --min-available=1 --selector=app.kubernetes.io/name=bookings
+}
+repair_aks-013() {
+  azg network public-ip create -n pip-price-feed --sku Standard --allocation-method Static --version IPv4 -o none
+  grant "Network Contributor" "$(azg aks show -n "$CLUSTER" --query identity.principalId -o tsv)" "$(az group show -n "$RESOURCE_GROUP" --query id -o tsv)"
+  kubectl apply -f - <<EOF
+apiVersion: v1
+kind: Service
+metadata:
+  name: price-feed-partner
+  namespace: $NAMESPACE
+  annotations:
+    service.beta.kubernetes.io/azure-load-balancer-resource-group: $RESOURCE_GROUP
+    service.beta.kubernetes.io/azure-pip-name: pip-price-feed
+spec:
+  type: LoadBalancer
+  loadBalancerSourceRanges: [203.0.113.0/24]
+  selector: {app.kubernetes.io/name: price-feed}
+  ports: [{name: http, port: 80, targetPort: http}]
+EOF
 }
 
 az extension add --name azure-firewall --upgrade --only-show-errors
