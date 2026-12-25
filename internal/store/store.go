@@ -3,6 +3,7 @@
 package store
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -196,6 +197,25 @@ func (s *Store) Log(sess *session.Session, message string) error {
 	}
 	_, werr := f.Write(append(line, '\n'))
 	return errors.Join(werr, f.Close())
+}
+
+// Events reads a session's operation log. An unfinished last line is skipped.
+func (s *Store) Events(id string) ([]Event, error) {
+	if !safety.ValidSessionID(id) {
+		return nil, fmt.Errorf("%w: %q", ErrNotFound, id)
+	}
+	raw, err := os.ReadFile(filepath.Join(s.root, "sessions", id, "operations.jsonl"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	var out []Event
+	for line := range bytes.Lines(raw) {
+		var e Event
+		if json.Unmarshal(line, &e) == nil {
+			out = append(out, e)
+		}
+	}
+	return out, nil
 }
 
 // WriteFileAtomic replaces a file without ever exposing a partial version.

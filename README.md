@@ -29,6 +29,9 @@ $ akslab check
 $ akslab destroy
 ```
 
+Prefer a browser? `akslab web` offers the same steps on a page that only your own
+computer can open. You still investigate and repair with your own tools.
+
 | ID | Scenario | Topic | Kind | Level | Estimate |
 |---|---|---|---|---|---|
 | AKS-001 | The Forbidden Registry | identity | incident | beginner | EUR 2.10 |
@@ -73,6 +76,7 @@ Then follow [getting started](docs/getting-started.md).
 
 | | Offline | Live Azure |
 |---|---|---|
+| Browser interface: access, approval, one operation at a time | tested with a simulated lab | **not yet** |
 | CLI, session states, cost math, ownership checks | tested | start and destroy, once per backend, with AKS-001 |
 | Terraform and Bicep: valid, same inputs, same key settings | tested | AKS-001 deployed once per backend (2026-12-25); the others **not yet** |
 | AKS-001: fault, validation, forbidden workarounds | simulated | fault and pre-repair score (15/100) shown; repair and workarounds **not yet** |

@@ -412,6 +412,29 @@ func variableName(key string) string {
 	return strings.ToUpper(terraform.SnakeCase(key))
 }
 
+// contextVars lists the names a learner needs, as environment variables.
+func contextVars(e *engine.Engine, s *session.Session) ([][2]string, error) {
+	sc, err := e.ScenarioOf(s)
+	if err != nil {
+		return nil, err
+	}
+	vars := [][2]string{
+		{"KUBECONFIG", e.Store.KubeconfigPath(s.ID)}, {"SUBSCRIPTION_ID", s.SubscriptionID},
+		{"RESOURCE_GROUP", s.Outputs.ResourceGroupName}, {"NODE_RESOURCE_GROUP", s.Outputs.NodeResourceGroupName}, {"CLUSTER", s.Outputs.AKS.Name},
+	}
+	for _, key := range slices.Sorted(maps.Keys(s.Outputs.Resources)) {
+		vars = append(vars, [2]string{variableName(key), s.Outputs.Resources[key].Name})
+	}
+	vars = append(vars, [2]string{"LOCATION", s.Location})
+	if ns := sc.Spec.Workload.Namespace; ns != "" {
+		vars = append(vars, [2]string{"NAMESPACE", ns})
+	}
+	if sc.Spec.Prerequisites.AdditionalNodes > 0 {
+		vars = append(vars, [2]string{"SMALL_NODE_SIZE", safety.SmallSize(s.NodeVMSize)})
+	}
+	return vars, nil
+}
+
 func (a *app) contextCmd() *cobra.Command {
 	var shell bool
 	cmd := &cobra.Command{
@@ -426,19 +449,9 @@ func (a *app) contextCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			vars := [][2]string{
-				{"KUBECONFIG", e.Store.KubeconfigPath(s.ID)}, {"SUBSCRIPTION_ID", s.SubscriptionID},
-				{"RESOURCE_GROUP", s.Outputs.ResourceGroupName}, {"NODE_RESOURCE_GROUP", s.Outputs.NodeResourceGroupName}, {"CLUSTER", s.Outputs.AKS.Name},
-			}
-			for _, key := range slices.Sorted(maps.Keys(s.Outputs.Resources)) {
-				vars = append(vars, [2]string{variableName(key), s.Outputs.Resources[key].Name})
-			}
-			vars = append(vars, [2]string{"LOCATION", s.Location})
-			if ns := sc.Spec.Workload.Namespace; ns != "" {
-				vars = append(vars, [2]string{"NAMESPACE", ns})
-			}
-			if sc.Spec.Prerequisites.AdditionalNodes > 0 {
-				vars = append(vars, [2]string{"SMALL_NODE_SIZE", safety.SmallSize(s.NodeVMSize)})
+			vars, err := contextVars(e, s)
+			if err != nil {
+				return err
 			}
 			switch {
 			case a.json:

@@ -18,6 +18,7 @@ diagnostics with credentials removed.
 | Expiry service: other runbook version | You updated AKSLab. Run `akslab bootstrap` again. |
 | Bootstrap waits long on the first run | New role assignments need several minutes to work. It retries by itself. |
 | `another session is active` | `akslab status`. If it was started elsewhere: `akslab cleanup --session <id>`. |
+| The page asks for the address in the terminal | Every `akslab web` has a new secret, and each tab needs it. Open the complete printed address. |
 | `kubectl`: Forbidden right after start | Your cluster role is still propagating. Wait a few minutes. |
 | `kubectl`: connection timed out | Your IP address changed and is no longer in `authorizedIpRanges`. |
 | The starting state could not be demonstrated | The environment does not show the intended problem. For AKS-001 and AKS-006 the usual cause is a broad role inherited from the subscription. AKSLab removes the session, because the exercise would be meaningless. |

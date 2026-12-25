@@ -13,3 +13,4 @@
 | [009](009-cost-estimation.md) | Cost estimation | Accepted |
 | [010](010-learner-access.md) | Learner access | Accepted |
 | [011](011-scenario-building-blocks.md) | Scenario building blocks | Accepted; live proof pending |
+| [012](012-browser-interface.md) | Browser interface | Accepted |

@@ -65,6 +65,24 @@ deployment, at a new cost.
 - AKS-009 and AKS-010 need `allowExpensiveProfiles: true` under `safety` in
   `config.yaml`, and the Azure CLI extension `azure-firewall`.
 
+### In the browser
+
+```console
+$ akslab web            # --port 9000 if 8321 is taken
+```
+
+Open the printed address. You can pick a scenario, review its price, start it, read
+the ticket and hints, check your work and destroy the lab. `init`, `bootstrap`,
+`doctor`, `reset` and `cleanup` remain commands. You can switch between the page and
+the commands at any time; both show the same session.
+
+- The address contains a secret for this run. Anyone who has it and can reach your
+  computer's loopback address can use your lab, so do not share it. A new tab needs
+  the full address again.
+- Closing the page changes nothing. Ctrl-C in the terminal stops the page, not the
+  lab. During a start, Ctrl-C cancels it and waits until the created resources are
+  removed.
+
 ## 5. Clean up
 
 ```console

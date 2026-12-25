@@ -16,6 +16,7 @@
 | Package | Responsibility |
 |---|---|
 | `cli` | commands, approval, output, exit codes |
+| `web` | browser interface on 127.0.0.1; calls the engine through `cli` |
 | `engine` | order of operations for every command |
 | `safety` | names, ownership, launch policy, redaction |
 | `session`, `store` | state machine; atomic, private, locked local files |

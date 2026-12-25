@@ -10,6 +10,7 @@ First implementation. Not accepted on live Azure.
 - Terraform and Bicep backends with one input and output contract.
 - Cloud-side expiry service with a session registry.
 - Retail estimates in EUR from the Azure Retail Prices API.
+- `akslab web`: an optional browser interface on the loopback address.
 - Ten scenarios, AKS-001 to AKS-010, all `experimental`: registry access, disks, node
   pools, workload identity, address space, namespace access, upgrades, private
   clusters, firewall egress and hub-and-spoke networks.

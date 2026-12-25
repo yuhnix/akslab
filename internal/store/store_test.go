@@ -81,3 +81,31 @@ func TestLogIsRedacted(t *testing.T) {
 		t.Fatal("secret in operation log")
 	}
 }
+
+func TestEvents(t *testing.T) {
+	st, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &session.Session{ID: "abcdefgh23", State: session.Ready}
+	if events, err := st.Events(s.ID); err != nil || len(events) != 0 {
+		t.Fatalf("%v %v", events, err)
+	}
+	for _, msg := range []string{"one", "two"} {
+		if err := st.Log(s, msg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f, err := os.OpenFile(filepath.Join(st.root, "sessions", s.ID, "operations.jsonl"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = f.WriteString(`{"time":`)
+	_ = f.Close()
+	if events, err := st.Events(s.ID); err != nil || len(events) != 2 || events[1].Message != "two" {
+		t.Errorf("%+v %v", events, err)
+	}
+	if _, err := st.Events("../x"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("got %v", err)
+	}
+}

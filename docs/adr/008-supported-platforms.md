@@ -9,7 +9,7 @@ File permissions, process handling and kubeconfig paths differ per system.
 
 ## Decision
 
-Linux and WSL2 first (amd64 and arm64). Windows and macOS follow after tests. No browser interface.
+Linux and WSL2 first (amd64 and arm64). Windows and macOS follow after tests. No browser interface (superseded by [ADR-012](012-browser-interface.md)).
 
 ## Consequences
 

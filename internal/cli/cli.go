@@ -149,7 +149,7 @@ Exit codes: 0 success, 1 failure, 2 invalid input, 3 preflight or safety block,
 	f.Lookup("no-color").DefValue = "false" // the detected value would confuse the help text
 	root.AddCommand(
 		a.initCmd(), a.doctorCmd(), a.bootstrapCmd(), a.listCmd(), a.describeCmd(), a.estimateCmd(), a.startCmd(), a.statusCmd(),
-		a.challengeCmd(), a.contextCmd(), a.hintCmd(), a.checkCmd(), a.solutionCmd(), a.resetCmd(), a.destroyCmd(), a.cleanupCmd(),
+		a.challengeCmd(), a.contextCmd(), a.hintCmd(), a.checkCmd(), a.solutionCmd(), a.resetCmd(), a.destroyCmd(), a.cleanupCmd(), a.webCmd(),
 	)
 	return root
 }
