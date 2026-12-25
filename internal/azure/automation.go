@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/yuhnix/akslab/internal/safety"
 )
 
@@ -35,11 +37,29 @@ func (c *Client) PublishRunbook(ctx context.Context, accountID, location, runtim
 		return fmt.Errorf("publish runbook: %w", err)
 	}
 
-	// Job schedules are immutable: replace ours when it already exists.
-	link := accountID + "/jobSchedules/" + safety.DeterministicGUID(accountID, RunbookName, schedule)
-	if err := c.Do(ctx, http.MethodDelete, link, apiAutomation, nil, nil, nil); err != nil && !IsStatus(err, http.StatusNotFound) {
-		return fmt.Errorf("replace runbook schedule: %w", err)
+	// Job schedules are immutable: remove ours and make a new one. Azure never accepts
+	// an ID again, not even after the whole account was deleted, so each is unique.
+	type jobSchedule struct {
+		Properties struct {
+			ID      string `json:"jobScheduleId"`
+			Runbook struct {
+				Name string `json:"name"`
+			} `json:"runbook"`
+		} `json:"properties"`
 	}
+	old, err := list[jobSchedule](ctx, c, accountID+"/jobSchedules", apiAutomation, nil)
+	if err != nil {
+		return fmt.Errorf("list runbook schedules: %w", err)
+	}
+	for _, s := range old {
+		if !strings.EqualFold(s.Properties.Runbook.Name, RunbookName) {
+			continue
+		}
+		if err := c.Do(ctx, http.MethodDelete, accountID+"/jobSchedules/"+s.Properties.ID, apiAutomation, nil, nil, nil); err != nil && !IsStatus(err, http.StatusNotFound) {
+			return fmt.Errorf("replace runbook schedule: %w", err)
+		}
+	}
+	link := accountID + "/jobSchedules/" + uuid.NewString()
 	if err := c.Do(ctx, http.MethodPut, link, apiAutomation, nil, map[string]any{"properties": map[string]any{
 		"runbook": map[string]any{"name": RunbookName}, "schedule": map[string]any{"name": schedule}, "parameters": params,
 	}}, nil); err != nil {

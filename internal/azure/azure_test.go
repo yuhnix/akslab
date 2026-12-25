@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"slices"
 	"strings"
 	"testing"
@@ -147,11 +148,14 @@ func TestLongRunningOperations(t *testing.T) {
 }
 
 func TestPublishRunbook(t *testing.T) {
-	var calls []string
-	var uploaded string
-	var srvURL string
+	var uploaded, first, srvURL string
+	links := map[string]string{"other": "SomeoneElses"} // job schedule ID to runbook
+	used := map[string]bool{}                           // Azure refuses an ID for ever
 	c := client(t, func(w http.ResponseWriter, r *http.Request) {
-		calls = append(calls, r.Method+" "+r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:])
+		if first == "" {
+			first = r.Method + " " + path.Base(r.URL.Path)
+		}
+		id := path.Base(r.URL.Path)
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/draft/content"):
 			raw, _ := io.ReadAll(r.Body)
@@ -161,19 +165,38 @@ func TestPublishRunbook(t *testing.T) {
 		case strings.HasSuffix(r.URL.Path, "/publish"):
 			w.Header().Set("Location", srvURL+"/subscriptions/"+sub+"/op")
 			w.WriteHeader(202)
-		case r.Method == http.MethodDelete:
-			reply(w, 404, `{"code":"NotFound","message":"x"}`)
+		case id == "jobSchedules":
+			var items []string
+			for id, book := range links {
+				items = append(items, `{"properties":{"jobScheduleId":"`+id+`","runbook":{"name":"`+book+`"}}}`)
+			}
+			reply(w, 200, `{"value":[`+strings.Join(items, ",")+`]}`)
+		case strings.Contains(r.URL.Path, "/jobSchedules/") && r.Method == http.MethodDelete:
+			delete(links, id)
+			reply(w, 200, `{}`)
+		case strings.Contains(r.URL.Path, "/jobSchedules/"):
+			if used[id] {
+				reply(w, 409, `{"code":"Conflict","message":"A jobSchedule with same id already exists."}`)
+				return
+			}
+			used[id], links[id] = true, RunbookName
+			reply(w, 201, `{}`)
 		default:
 			reply(w, 200, `{}`)
 		}
 	})
 	srvURL = c.endpoint
 	account := "/subscriptions/" + sub + "/resourceGroups/rg-akslab-control/providers/Microsoft.Automation/automationAccounts/aa"
-	if err := c.PublishRunbook(context.Background(), account, "westeurope", "env", "hourly", []byte("Write-Output hi"), map[string]string{"Mode": "Sweep"}); err != nil {
-		t.Fatal(err)
+	for range 3 {
+		if err := c.PublishRunbook(context.Background(), account, "westeurope", "env", "hourly", []byte("Write-Output hi"), map[string]string{"Mode": "Sweep"}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if uploaded != "Write-Output hi" || calls[0] != "PUT "+RunbookName {
-		t.Fatalf("%q %v", uploaded, calls)
+	if uploaded != "Write-Output hi" || first != "PUT "+RunbookName {
+		t.Fatalf("%q %q", uploaded, first)
+	}
+	if len(links) != 2 || links["other"] == "" {
+		t.Errorf("want one link of ours and the other one untouched: %v", links)
 	}
 }
 

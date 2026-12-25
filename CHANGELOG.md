@@ -10,6 +10,8 @@ First implementation. Not accepted on live Azure.
 - Terraform and Bicep backends with one input and output contract.
 - Cloud-side expiry service with a session registry.
 - Retail estimates in EUR from the Azure Retail Prices API.
+- Fixed: installing the expiry service again after an uninstall failed with "A jobSchedule
+  with same id already exists".
 - `akslab web`: an optional browser interface on the loopback address.
 - A tutorial, AKS-014: a customer with nothing in Azure wants a cluster, and the learner
   builds it step by step from an empty resource group. `destroy` now also waits for node
