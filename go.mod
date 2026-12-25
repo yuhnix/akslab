@@ -2,6 +2,8 @@ module github.com/yuhnix/akslab
 
 go 1.26.0
 
+toolchain go1.26.12
+
 require (
 	github.com/Azure/azure-sdk-for-go/sdk/azcore v1.24.1
 	github.com/Azure/azure-sdk-for-go/sdk/azidentity v1.15.0
