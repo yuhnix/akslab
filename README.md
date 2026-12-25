@@ -15,22 +15,75 @@ removes everything.
 > Labs cost money while they exist: by estimate EUR 1 to 4 for a session in West
 > Europe. Use a subscription that contains nothing else.
 
-## Workflow
+## Quick start
+
+You need Linux or WSL2, Go 1.26 or later, the Azure CLI, `kubectl`, `kubelogin`, and
+Terraform or Bicep. You also need Owner rights on a dedicated Azure subscription. See
+[getting started](docs/getting-started.md) for quota and permissions.
+
+**1. Build**
 
 ```console
-$ akslab init --subscription <id> --tenant <id> --authorized-ip <your-ip>/32
-$ akslab bootstrap                       # expiry service, required once
-$ akslab doctor
+$ git clone https://github.com/yuhnix/akslab.git && cd akslab
+$ make build
+$ install bin/akslab ~/.local/bin/       # or any other directory in your PATH
+```
+
+**2. Set up, once**
+
+```console
+$ az login --tenant <tenant-id>
+$ akslab init --subscription <subscription-id> --tenant <tenant-id> --authorized-ip <your-ip>/32
+$ akslab bootstrap                       # expiry service in Azure; shows its cost and asks first
+$ akslab doctor                          # is everything ready?
+```
+
+**3. Do a lab**, in the [web interface](#web-interface) or on the
+[command line](#command-line). Both show the same session, so you can switch at any time.
+
+## Web interface
+
+```console
+$ akslab web
+Open http://127.0.0.1:8321/#<secret>
+
+Press Ctrl-C to stop. A running lab stays until you destroy it or it expires.
+```
+
+Open the **complete** printed address, including the part after `#`. That secret is
+new on every run; without it the page does not work.
+
+![Step 1 of the tutorial, with its explanation, commands and result](docs/images/web-tutorial.png)
+
+*The tutorial, shown with simulated data.*
+
+| | |
+|---|---|
+| Port | 8321. Choose another with `akslab web --port 9000`; `--port 0` picks a free one |
+| Reachable from | your own computer only (`127.0.0.1`); this cannot be changed |
+| On a remote machine | run `ssh -L 8321:127.0.0.1:8321 <host>` and open the address locally |
+| In the browser | choose a scenario, approve its cost, start, ticket, steps, hints, check, solution, destroy |
+| In your terminal | `az login`, `init`, `bootstrap`, `doctor`, and the `az` and `kubectl` work of the lab itself |
+| Stopping | Ctrl-C stops the page, **not the lab**. Use *Destroy* to end the cost |
+
+Do not share the address: whoever has the secret and can reach the port can use your lab.
+
+## Command line
+
+```console
+$ akslab list
 $ akslab estimate aks-001 --ttl 2h
 $ akslab start aks-001 --iac terraform   # or: --iac bicep; shows the cost and asks first
-$ eval "$(akslab context --shell)"       # use az, kubectl, k9s, the portal, ...
+$ akslab challenge                       # the ticket
+$ eval "$(akslab context --shell)"       # then use az, kubectl, k9s, the portal, ...
 $ akslab hint
 $ akslab check
 $ akslab destroy
 ```
 
-Prefer a browser? `akslab web` offers the same steps on a page that only your own
-computer can open. You still investigate and repair with your own tools.
+The tutorial needs no `--iac`: `akslab start aks-014`. `akslab --help` lists every command.
+
+## Scenarios
 
 | ID | Scenario | Topic | Kind | Level | Estimate |
 |---|---|---|---|---|---|
@@ -52,7 +105,8 @@ computer can open. You still investigate and repair with your own tools.
 In an *incident* something is broken. In a *request* everything works, and a customer
 wants something new: you choose the design, and the running application must stay healthy.
 The *tutorial* starts with an empty resource group: you build the cluster yourself, in six
-explained steps that are checked one by one. New to AKS? Begin there, with `akslab web`.
+explained steps that are checked one by one. New to AKS? Begin there, in the
+[web interface](#web-interface).
 
 Estimates are for a lifetime of two hours, or three for AKS-007, AKS-010 and
 AKS-014 (`--ttl 3h`), in West Europe on 25 December 2026, including 21% tax and a cleanup margin. AKS-009 and
@@ -70,16 +124,6 @@ AKS-010 contain a firewall and are refused until you
   be extended.
 
 Details, limits and the emergency procedure: [cost and safety](docs/cost-and-safety.md).
-
-## Install
-
-Linux and WSL2, from source, with Go 1.26 or later:
-
-```console
-$ make build && ./bin/akslab --help
-```
-
-Then follow [getting started](docs/getting-started.md).
 
 ## What is verified
 

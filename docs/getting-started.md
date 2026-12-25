@@ -75,13 +75,14 @@ browser you see the explanation, commands and result of each step together.
 ### In the browser
 
 ```console
-$ akslab web            # --port 9000 if 8321 is taken
+$ akslab web            # http://127.0.0.1:8321; --port 9000 if 8321 is taken
 ```
 
-Open the printed address. You can pick a scenario, review its price, start it, read
-the ticket and hints, check your work and destroy the lab. `init`, `bootstrap`,
-`doctor`, `reset` and `cleanup` remain commands. You can switch between the page and
-the commands at any time; both show the same session.
+Open the complete printed address, including the part after `#`. You can pick a
+scenario, review its price, start it, read the ticket and hints, check your work and
+destroy the lab. `init`, `bootstrap`, `doctor`, `reset` and `cleanup` remain commands.
+You can switch between the page and the commands at any time; both show the same
+session.
 
 - The address contains a secret for this run. Anyone who has it and can reach your
   computer's loopback address can use your lab, so do not share it. A new tab needs
