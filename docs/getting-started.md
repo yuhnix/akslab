@@ -34,6 +34,8 @@ $ akslab bootstrap            # --iac terraform is possible as well
 $ akslab doctor
 ```
 
+Or run `akslab web` and open **Expiry service**, which does the same as `bootstrap`.
+
 It shows what it creates, what that costs per month and which permissions it gets,
 and asks for approval. These resources **stay** until you remove them. Add
 `--budget 25 --budget-email you@example.com` for a budget alert. If `doctor` reports
@@ -78,11 +80,11 @@ browser you see the explanation, commands and result of each step together.
 $ akslab web            # http://127.0.0.1:8321; --port 9000 if 8321 is taken
 ```
 
-Open the complete printed address, including the part after `#`. You can pick a
-scenario, review its price, start it, read the ticket and hints, check your work and
-destroy the lab. `init`, `bootstrap`, `doctor`, `reset` and `cleanup` remain commands.
-You can switch between the page and the commands at any time; both show the same
-session.
+Open the complete printed address, including the part after `#`. You can install the
+expiry service, pick a scenario, review its price, start it, read the ticket and
+hints, check your work and destroy the lab. `init`, `doctor`, `reset`, `cleanup` and
+`bootstrap --uninstall` remain commands. You can switch between the page and the
+commands at any time; both show the same session.
 
 - The address contains a secret for this run. Anyone who has it and can reach your
   computer's loopback address can use your lab, so do not share it. A new tab needs

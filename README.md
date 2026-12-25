@@ -8,7 +8,7 @@ removes everything.
 > [!WARNING]
 > **Pre-release.** Everything that can be tested without Azure is tested. No
 > scenario has been accepted on live Azure yet, so all are marked `experimental` and
-> there is no release. AKS-002 to AKS-014 have never been deployed at all. See
+> there is no release. AKS-002 to AKS-013 have never been deployed at all. See
 > [what is verified](#what-is-verified).
 
 > [!IMPORTANT]
@@ -34,7 +34,7 @@ $ install bin/akslab ~/.local/bin/       # or any other directory in your PATH
 ```console
 $ az login --tenant <tenant-id>
 $ akslab init --subscription <subscription-id> --tenant <tenant-id> --authorized-ip <your-ip>/32
-$ akslab bootstrap                       # expiry service in Azure; shows its cost and asks first
+$ akslab bootstrap                       # expiry service in Azure; or do this in the web interface
 $ akslab doctor                          # is everything ready?
 ```
 
@@ -53,17 +53,19 @@ Press Ctrl-C to stop. A running lab stays until you destroy it or it expires.
 Open the **complete** printed address, including the part after `#`. That secret is
 new on every run; without it the page does not work.
 
-![Step 1 of the tutorial, with its explanation, commands and result](docs/images/web-tutorial.png)
+![The labs, with the tutorial on top](docs/images/web-labs.png)
 
-*The tutorial, shown with simulated data.*
+![Step 1 of the tutorial, with its explanation and commands](docs/images/web-tutorial.png)
+
+*Shown with simulated data.*
 
 | | |
 |---|---|
 | Port | 8321. Choose another with `akslab web --port 9000`; `--port 0` picks a free one |
 | Reachable from | your own computer only (`127.0.0.1`); this cannot be changed |
 | On a remote machine | run `ssh -L 8321:127.0.0.1:8321 <host>` and open the address locally |
-| In the browser | choose a scenario, approve its cost, start, ticket, steps, hints, check, solution, destroy |
-| In your terminal | `az login`, `init`, `bootstrap`, `doctor`, and the `az` and `kubectl` work of the lab itself |
+| In the browser | install the expiry service, choose a scenario, approve its cost, start, ticket, steps, hints, check, solution, destroy |
+| In your terminal | `az login`, `init`, `doctor`, `bootstrap --uninstall`, and the `az` and `kubectl` work of the lab itself |
 | Stopping | Ctrl-C stops the page, **not the lab**. Use *Destroy* to end the cost |
 
 Do not share the address: whoever has the secret and can reach the port can use your lab.
@@ -129,12 +131,13 @@ Details, limits and the emergency procedure: [cost and safety](docs/cost-and-saf
 
 | | Offline | Live Azure |
 |---|---|---|
-| Browser interface: access, approval, one operation at a time | tested with a simulated lab | **not yet** |
+| Browser interface: access, approval, one operation at a time | tested with a simulated lab | used once, on 2026-12-25 |
 | CLI, session states, cost math, ownership checks | tested | start and destroy, once per backend, with AKS-001 |
 | Terraform and Bicep: valid, same inputs, same key settings | tested | AKS-001 deployed once per backend (2026-12-25); the others **not yet** |
+| AKS-014: the tutorial, from an empty group to a public web page, and its removal | simulated | done once, 100/100 (2026-12-25) |
 | AKS-001: fault, validation, forbidden workarounds | simulated | fault and pre-repair score (15/100) shown; repair and workarounds **not yet** |
-| AKS-002 to AKS-014: the same | simulated | **not yet** |
-| Expiry service: script against simulated Azure, registry against Azurite | tested | installed and sweeping; removal of an expired lab **not yet** |
+| AKS-002 to AKS-013: the same | simulated | **not yet** |
+| Expiry service: script against simulated Azure, registry against Azurite | tested | installed, sweeping, uninstalled and installed again; removal of an expired lab **not yet** |
 | Real cost compared with the estimate | – | **not yet** |
 
 `make check` runs everything offline. The live run is described in
@@ -149,4 +152,5 @@ Details, limits and the emergency procedure: [cost and safety](docs/cost-and-saf
 [Scenario authoring](docs/scenario-authoring.md) ·
 [Decisions](docs/adr/README.md)
 
-License: [Apache-2.0](LICENSE). AKSLab is not affiliated with Microsoft.
+License: [Apache-2.0](LICENSE), except for the [product icons and font](NOTICE.md). AKSLab is
+not affiliated with Microsoft or The Linux Foundation.

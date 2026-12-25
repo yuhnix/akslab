@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -27,12 +28,13 @@ const sessionID = "abcdefgh23"
 
 // fakeLab keeps one session in memory and records what was asked.
 type fakeLab struct {
-	mu    sync.Mutex
-	cat   *catalog.Catalog
-	s     *session.Session
-	over  bool
-	block chan struct{} // operations wait for it, when set
-	calls []string
+	mu      sync.Mutex
+	cat     *catalog.Catalog
+	s       *session.Session
+	over    bool
+	block   chan struct{} // operations wait for it, when set
+	service Service
+	calls   []string
 }
 
 func (f *fakeLab) note(call string) {
@@ -61,6 +63,29 @@ func (f *fakeLab) wait(ctx context.Context) error {
 
 func (f *fakeLab) Info() Info {
 	return Info{Version: "test", SubscriptionID: "sub", Location: "westeurope"}
+}
+func (f *fakeLab) Service() (Service, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.service, nil
+}
+func (f *fakeLab) ServiceHealth(context.Context) (engine.Finding, error) {
+	return engine.Finding{Check: "expiry service", Severity: engine.OK, Detail: "last sweep 12m0s ago"}, nil
+}
+func (f *fakeLab) PrepareBootstrap(ctx context.Context, report func(string), backend string, budget int, emails []string) (*engine.BootstrapPlan, error) {
+	report("Checking tools, permissions and the price")
+	return &engine.BootstrapPlan{Backend: backend, Location: "westeurope", BudgetEUR: budget, BudgetEmails: emails, Subscription: azure.Subscription{Name: "lab"}, MonthlyCost: f.estimate()}, f.wait(ctx)
+}
+func (f *fakeLab) Bootstrap(ctx context.Context, report func(string), p *engine.BootstrapPlan) error {
+	f.note("bootstrap " + p.Backend)
+	report("Creating resource group rg-akslab-control")
+	if err := f.wait(ctx); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.service = Service{Installed: true, Backend: p.Backend, Location: p.Location, ResourceGroup: "rg-akslab-control", InstalledAt: time.Now()}
+	return nil
 }
 func (f *fakeLab) Scenarios() []*catalog.Scenario { return f.cat.List() }
 func (f *fakeLab) Sessions() ([]*session.Session, error) {
@@ -407,6 +432,44 @@ func TestStoppingWaitsForCleanup(t *testing.T) {
 	}
 }
 
+func TestBootstrapNeedsAReviewedPlan(t *testing.T) {
+	h := newHarness(t)
+	for _, body := range []string{
+		`{"backend":"bicep","budget":25}`, `{"backend":"bicep","budget":-1}`, `{"backend":"bicep","emails":["a@example.com"]}`,
+		`{"backend":"bicep","budget":25,"emails":["nobody"]}`, `{"backend":"bicep","budget":25,"emails":["A <a@example.com>"]}`, `{"yes":true}`,
+	} {
+		h.want(400, "/api/prepare-bootstrap", body)
+	}
+	h.want(409, "/api/bootstrap", `{"plan":""}`)
+
+	// A plan approves only what it was made for.
+	h.want(200, "/api/prepare", aLaunch)
+	h.want(409, "/api/bootstrap", `{"plan":"`+h.settle().Plan.ID+`"}`)
+	h.want(200, "/api/prepare-bootstrap", `{"backend":"terraform","budget":25,"emails":["a@example.com"]}`)
+	v := h.settle()
+	p := v.ServicePlan
+	if v.Plan != nil || p == nil || p.Backend != "terraform" || p.Budget != 25 || p.Estimate.Total != .98 || v.Service.Installed {
+		t.Fatalf("%+v", v)
+	}
+	h.want(409, "/api/start", `{"plan":"`+p.ID+`"}`)
+	if h.lab.called("bootstrap terraform") || h.lab.called("start aks-002") {
+		t.Fatal("something started without approval")
+	}
+
+	h.lab.block = make(chan struct{})
+	h.want(200, "/api/bootstrap", `{"plan":"`+p.ID+`"}`)
+	h.want(409, "/api/cancel", "") // a half-installed service helps nobody
+	h.want(409, "/api/prepare", aLaunch)
+	close(h.lab.block)
+	if v = h.settle(); v.Job.Error != "" || !v.Service.Installed || v.ServicePlan != nil {
+		t.Errorf("%+v", v)
+	}
+	h.want(409, "/api/bootstrap", `{"plan":"`+p.ID+`"}`)
+	if text := h.want(200, "/api/service", ""); !strings.Contains(text, "last sweep") {
+		t.Error(text)
+	}
+}
+
 func TestTutorialShowsItsSteps(t *testing.T) {
 	h := newHarness(t)
 	sc, err := h.lab.cat.Get("aks-014")
@@ -426,5 +489,29 @@ func TestTutorialShowsItsSteps(t *testing.T) {
 	h.lab.begin(aks002)
 	if s = h.state().Session; len(s.Steps) != 0 {
 		t.Error("another scenario has steps")
+	}
+}
+
+func TestEveryScenarioHasProductIcons(t *testing.T) {
+	h := newHarness(t)
+	raw, err := static.ReadFile("static/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, script, _ := strings.Cut(string(raw), "const uses = {")
+	script, _, _ = strings.Cut(script, "};")
+	for _, sc := range h.lab.cat.List() {
+		if !strings.Contains(script, "'"+sc.Metadata.ID+"': [") {
+			t.Errorf("%s has no product icons in app.js", sc.Metadata.ID)
+		}
+	}
+	files := regexp.MustCompile(`'((?:azure|kubernetes)/[a-z]+)'`).FindAllStringSubmatch(string(raw), -1)
+	if len(files) == 0 {
+		t.Fatal("no icons found")
+	}
+	for _, f := range files {
+		if code, body := h.call("GET", "/icons/"+f[1]+".svg", ""); code != 200 || !strings.Contains(body, "<svg") {
+			t.Errorf("icon %s: %d", f[1], code)
+		}
 	}
 }

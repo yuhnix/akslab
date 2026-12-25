@@ -16,6 +16,8 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/mail"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -44,9 +46,22 @@ type Info struct {
 	Location       string `json:"location"`
 }
 
+// Service describes the expiry service as this computer remembers it.
+type Service struct {
+	Installed     bool      `json:"installed"`
+	Backend       string    `json:"backend"`
+	Location      string    `json:"location"`
+	ResourceGroup string    `json:"resourceGroup"`
+	InstalledAt   time.Time `json:"installedAt"`
+}
+
 // Lab is what the interface can do. Long operations report their progress.
 type Lab interface {
 	Info() Info
+	Service() (Service, error)
+	ServiceHealth(ctx context.Context) (engine.Finding, error)
+	PrepareBootstrap(ctx context.Context, report func(string), backend string, budget int, emails []string) (*engine.BootstrapPlan, error)
+	Bootstrap(ctx context.Context, report func(string), p *engine.BootstrapPlan) error
 	Scenarios() []*catalog.Scenario
 	Sessions() ([]*session.Session, error) // newest first
 	Events(id string) ([]store.Event, error)
@@ -83,11 +98,12 @@ type job struct {
 	cancel   context.CancelFunc
 }
 
-// plan is a priced launch that waits for approval.
+// plan is a priced launch or bootstrap that waits for approval. There is at most one.
 type plan struct {
 	id      string
 	created time.Time
 	launch  *engine.LaunchPlan
+	service *engine.BootstrapPlan
 }
 
 // New returns a server with a fresh access token.
@@ -152,6 +168,9 @@ func (s *Server) Handler(ctx context.Context) http.Handler {
 	api("POST /api/estimate", s.estimate)
 	api("POST /api/prepare", func(r *http.Request) (any, error) { return s.prepare(ctx, r) })
 	api("POST /api/start", func(r *http.Request) (any, error) { return s.start(ctx, r) })
+	api("POST /api/service", func(r *http.Request) (any, error) { return s.lab.ServiceHealth(r.Context()) })
+	api("POST /api/prepare-bootstrap", func(r *http.Request) (any, error) { return s.prepareBootstrap(ctx, r) })
+	api("POST /api/bootstrap", func(r *http.Request) (any, error) { return s.bootstrap(ctx, r) })
 	api("POST /api/cancel", s.cancel)
 	api("POST /api/check", s.operation(ctx, "check", s.lab.Check))
 	api("POST /api/destroy", s.operation(ctx, "destroy", s.lab.Destroy))
@@ -174,7 +193,7 @@ func guard(next http.Handler) http.Handler {
 			return
 		}
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Cache-Control", "no-store")
@@ -302,18 +321,74 @@ func (s *Server) start(ctx context.Context, r *http.Request) (any, error) {
 	if err := decode(r, &in); err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
-	p := s.currentPlan()
-	s.mu.Unlock()
+	p := s.approved(in.Plan)
 	switch {
-	case p == nil || p.id != in.Plan:
-		return nil, failure{http.StatusConflict, "this review is no longer valid; review the costs again"}
+	case p == nil || p.launch == nil:
+		return nil, errStale
 	case (p.launch.OverSessionLimit || p.launch.OverMonthlyBudget) && !in.AcceptCost:
 		return nil, failure{http.StatusConflict, "the estimate exceeds your limits and was not accepted"}
 	}
 	return nil, s.run(ctx, "start", func(ctx context.Context, report func(string)) error {
 		s.setPlan(nil)
 		return s.lab.Start(ctx, report, p.launch)
+	})
+}
+
+var errStale = failure{http.StatusConflict, "this review is no longer valid; review the costs again"}
+
+// approved returns the plan with this ID, if it can still be approved.
+func (s *Server) approved(id string) *plan {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p := s.currentPlan(); p != nil && p.id == id {
+		return p
+	}
+	return nil
+}
+
+// prepareBootstrap checks and prices the expiry service. It changes nothing.
+func (s *Server) prepareBootstrap(ctx context.Context, r *http.Request) (any, error) {
+	var in struct {
+		Backend string   `json:"backend"`
+		Budget  int      `json:"budget"`
+		Emails  []string `json:"emails"`
+	}
+	if err := decode(r, &in); err != nil {
+		return nil, err
+	}
+	if in.Budget < 0 || (in.Budget > 0) != (len(in.Emails) > 0) {
+		return nil, invalid("a budget alert needs both an amount and an email address")
+	}
+	for _, e := range in.Emails {
+		if a, err := mail.ParseAddress(e); err != nil || a.Address != e {
+			return nil, invalid("not an email address: " + e)
+		}
+	}
+	return nil, s.run(ctx, "prepare-bootstrap", func(ctx context.Context, report func(string)) error {
+		s.setPlan(nil)
+		p, err := s.lab.PrepareBootstrap(ctx, report, in.Backend, in.Budget, in.Emails)
+		if err == nil {
+			s.setPlan(&plan{id: rand.Text(), created: s.now(), service: p})
+		}
+		return err
+	})
+}
+
+// bootstrap installs or updates exactly the expiry service that was shown.
+func (s *Server) bootstrap(ctx context.Context, r *http.Request) (any, error) {
+	var in struct {
+		Plan string `json:"plan"`
+	}
+	if err := decode(r, &in); err != nil {
+		return nil, err
+	}
+	p := s.approved(in.Plan)
+	if p == nil || p.service == nil {
+		return nil, errStale
+	}
+	return nil, s.run(ctx, "bootstrap", func(ctx context.Context, report func(string)) error {
+		s.setPlan(nil)
+		return s.lab.Bootstrap(ctx, report, p.service)
 	})
 }
 
@@ -324,7 +399,7 @@ func (s *Server) cancel(*http.Request) (any, error) {
 	defer s.mu.Unlock()
 	s.plan = nil
 	if s.job != nil && s.job.Running {
-		if s.job.Kind != "start" && s.job.Kind != "prepare" {
+		if !slices.Contains([]string{"start", "prepare", "prepare-bootstrap"}, s.job.Kind) {
 			return nil, failure{http.StatusConflict, "this operation cannot be cancelled"}
 		}
 		s.job.cancel()

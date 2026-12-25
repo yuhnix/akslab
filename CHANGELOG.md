@@ -12,7 +12,8 @@ First implementation. Not accepted on live Azure.
 - Retail estimates in EUR from the Azure Retail Prices API.
 - Fixed: installing the expiry service again after an uninstall failed with "A jobSchedule
   with same id already exists".
-- `akslab web`: an optional browser interface on the loopback address.
+- `akslab web`: an optional browser interface on the loopback address. It can also install,
+  update and check the expiry service, and shows official Azure and Kubernetes icons.
 - A tutorial, AKS-014: a customer with nothing in Azure wants a cluster, and the learner
   builds it step by step from an empty resource group. `destroy` now also waits for node
   resource groups with a name of the learner's choosing.

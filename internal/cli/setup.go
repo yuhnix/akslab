@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -215,16 +216,10 @@ Running it again updates the service and repeats the health check.`,
 			if err := a.confirm(yes, "Install or update these persistent resources?", "yes"); err != nil {
 				return err
 			}
-			boot, runErr := e.Bootstrap(cmd.Context(), p)
-			if boot.Installed() { // keep the reference even when only the health check failed
-				e.Config.Bootstrap = boot
-				if err := a.saveConfig(e.Config); err != nil {
-					return errors.Join(runErr, err)
-				}
+			if err := a.install(cmd.Context(), e, p); err != nil {
+				return err
 			}
-			if runErr != nil {
-				return runErr
-			}
+			boot := e.Config.Bootstrap
 			if a.json {
 				a.printJSON("bootstrap", map[string]any{"resourceGroup": boot.ResourceGroup, "backend": boot.Backend, "healthy": true})
 				return nil
@@ -239,6 +234,16 @@ Running it again updates the service and repeats the health check.`,
 	cmd.Flags().BoolVar(&yes, "yes", false, "approve without a prompt")
 	cmd.Flags().BoolVar(&uninstall, "uninstall", false, "remove the expiry service after all sessions are gone")
 	return cmd
+}
+
+// install runs an approved bootstrap and remembers the result.
+func (a *app) install(ctx context.Context, e *engine.Engine, p *engine.BootstrapPlan) error {
+	boot, err := e.Bootstrap(ctx, p)
+	if boot.Installed() { // keep the reference even when only the health check failed
+		e.Config.Bootstrap = boot
+		return errors.Join(err, a.saveConfig(e.Config))
+	}
+	return err
 }
 
 func budgetText(p *engine.BootstrapPlan) string {

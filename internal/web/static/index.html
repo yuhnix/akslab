@@ -11,11 +11,18 @@
 </head>
 <body>
   <header class="top">
-    <h1>AKSLab</h1>
-    <p id="info"></p>
+    <p class="brand"><img src="icon.svg" alt="" width="28" height="28">AKSLab</p>
+    <nav id="nav" aria-label="Pages"></nav>
   </header>
   <p id="problem" class="notice bad" role="alert" hidden></p>
   <main id="main" aria-busy="true"><p class="muted">Loading…</p></main>
+  <footer>
+    <p id="info"></p>
+    <p class="made-for">For use with
+      <a href="https://azure.microsoft.com/" target="_blank" rel="noreferrer"><img src="icons/azure/azure.svg" alt="" width="22" height="22">Microsoft Azure</a>
+      <a href="https://kubernetes.io/" target="_blank" rel="noreferrer"><img src="icons/kubernetes/kubernetes.svg" alt="" width="24" height="24">Kubernetes®</a></p>
+    <p>Kubernetes is a registered trademark of The Linux Foundation. Azure is a trademark of Microsoft. AKSLab is independent of both.</p>
+  </footer>
   <dialog id="dialog"></dialog>
   <noscript><p class="notice bad">This page needs JavaScript. Every function is also available in the terminal: akslab --help</p></noscript>
 </body>

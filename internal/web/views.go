@@ -56,6 +56,18 @@ type planView struct {
 	Warnings          []string          `json:"warnings"`
 }
 
+// servicePlanView is what an installation of the expiry service costs and creates.
+type servicePlanView struct {
+	ID           string            `json:"id"`
+	Backend      string            `json:"backend"`
+	Location     string            `json:"location"`
+	Subscription string            `json:"subscription"`
+	Update       bool              `json:"update"`
+	Budget       int               `json:"budget"`
+	Emails       []string          `json:"emails"`
+	Estimate     *pricing.Estimate `json:"estimate"` // per month
+}
+
 // activeView is everything about the session in progress. Hints and the solution
 // are present only after they were revealed.
 type activeView struct {
@@ -94,10 +106,12 @@ type progress struct {
 }
 
 type stateView struct {
-	Job      *job                `json:"job"`
-	Plan     *planView           `json:"plan"`
-	Session  *activeView         `json:"session"`
-	Progress map[string]progress `json:"progress"`
+	Job         *job                `json:"job"`
+	Plan        *planView           `json:"plan"`
+	ServicePlan *servicePlanView    `json:"servicePlan"`
+	Service     Service             `json:"service"`
+	Session     *activeView         `json:"session"`
+	Progress    map[string]progress `json:"progress"`
 }
 
 // sessions returns the session that still exists, and all of them.
@@ -117,6 +131,9 @@ func (s *Server) state(*http.Request) (any, error) {
 		return nil, err
 	}
 	out := stateView{Progress: map[string]progress{}}
+	if out.Service, err = s.lab.Service(); err != nil {
+		return nil, err
+	}
 	for _, x := range all {
 		p := out.Progress[x.ScenarioID]
 		p.Attempts++
@@ -138,7 +155,12 @@ func (s *Server) state(*http.Request) (any, error) {
 		j.Messages = append([]string{}, j.Messages...)
 		out.Job = &j
 	}
-	if p := s.currentPlan(); p != nil {
+	switch p := s.currentPlan(); {
+	case p == nil:
+	case p.service != nil:
+		b := p.service
+		out.ServicePlan = &servicePlanView{ID: p.id, Backend: b.Backend, Location: b.Location, Subscription: b.Subscription.Name, Update: b.AlreadyExists, Budget: b.BudgetEUR, Emails: b.BudgetEmails, Estimate: b.MonthlyCost}
+	default:
 		out.Plan = viewPlan(p)
 	}
 	return out, nil

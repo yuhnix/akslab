@@ -3,7 +3,7 @@
 // The token arrives in the fragment, stays in this tab and is sent as a header.
 if (location.hash.length > 1) {
   sessionStorage.setItem('token', location.hash.slice(1));
-  history.replaceState(null, '', '/');
+  history.replaceState(history.state, '', '/');
 }
 const token = sessionStorage.getItem('token') || '';
 const main = document.getElementById('main');
@@ -12,7 +12,9 @@ const dialog = document.getElementById('dialog');
 let catalog = null;
 let state = null;
 let shown = '';          // the state that is on screen
-let selected = null;     // scenario ID in the catalogue
+let place = history.state || { page: 'labs' }; // page 'labs', 'scenario' (with id) or 'service'
+let form = { backend: 'bicep', budget: '', email: '' }; // for the expiry service
+let health = { of: '' }; // of the expiry service: the installation it is about, and the finding
 let choice = {};         // backend and minutes per scenario
 let prices = {};         // estimates by scenario and lifetime
 let tab = '';            // empty: the most useful one
@@ -31,6 +33,50 @@ function h(tag, props = {}, ...children) {
     else el.setAttribute(k, v === true ? '' : v);
   }
   el.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
+  return el;
+}
+
+// Official product icons. Their terms ask for the full product name next to each; see NOTICE.md.
+const products = {
+  aks: ['azure/aks', 'Azure Kubernetes Service'], registry: ['azure/registry', 'Azure Container Registry'], disk: ['azure/disk', 'Azure managed disks'],
+  group: ['azure/group', 'Resource group'], identity: ['azure/identity', 'Managed identity'], automation: ['azure/automation', 'Automation account'],
+  network: ['azure/network', 'Azure Virtual Network'], address: ['azure/address', 'Public IP address'],
+  firewall: ['azure/firewall', 'Azure Firewall'], vault: ['azure/vault', 'Azure Key Vault'], storage: ['azure/storage', 'Storage account'],
+  vm: ['azure/vm', 'Azure virtual machine'], nodes: ['azure/nodes', 'Virtual machine scale sets'],
+  pod: ['kubernetes/pod', 'Kubernetes Pod'], deploy: ['kubernetes/deploy', 'Kubernetes Deployment'], svc: ['kubernetes/svc', 'Kubernetes Service'],
+  pvc: ['kubernetes/pvc', 'Persistent volume claim'], ns: ['kubernetes/ns', 'Kubernetes namespace'], role: ['kubernetes/role', 'Kubernetes role'],
+};
+// What a lab is about, the most telling first. Only what its public description already
+// says: an icon must not give the answer away.
+const uses = {
+  'aks-001': ['registry', 'aks'], 'aks-002': ['disk', 'aks'], 'aks-003': ['nodes', 'aks'], 'aks-004': ['vault', 'identity', 'aks'],
+  'aks-005': ['network', 'aks'], 'aks-006': ['ns', 'identity', 'aks'], 'aks-007': ['aks', 'nodes'], 'aks-008': ['vm', 'network', 'aks'],
+  'aks-009': ['firewall', 'aks'], 'aks-010': ['network', 'firewall', 'vm', 'aks'], 'aks-011': ['pvc', 'aks'], 'aks-012': ['aks'],
+  'aks-013': ['svc', 'aks'], 'aks-014': ['aks', 'network', 'identity', 'deploy', 'address'],
+};
+const stepProducts = { 'aks-014': ['network', 'identity', 'aks', 'role', 'deploy', 'address'] };
+const usesOf = (id) => uses[id] || ['aks'];
+
+function product(key, cls = '') {
+  const [file, name] = products[key];
+  return h('span', { class: 'product ' + cls }, h('img', { src: `icons/${file}.svg`, alt: '', width: 24, height: 24 }), name);
+}
+
+/** The architecture that the tutorial builds. */
+function diagram() {
+  const tile = (key, x, y, size, label) => {
+    const pad = size * .22;
+    return `<rect class="tile" x="${x}" y="${y}" width="${size}" height="${size}" rx="14"/><image href="icons/${products[key][0]}.svg" x="${x + pad}" y="${y + pad}" width="${size - 2 * pad}" height="${size - 2 * pad}"/>`
+      + (label ? `<text x="${x + size / 2}" y="${y + size + 20}" text-anchor="middle">${label}</text>` : '');
+  };
+  const box = (x, y, w, h, label) => `<rect class="box" x="${x}" y="${y}" width="${w}" height="${h}" rx="18"/><text x="${x + 18}" y="${y + 29}">${label}</text>`;
+  const el = h('div', { class: 'diagram', 'aria-hidden': 'true' });
+  const path = 'M92 212H226M290 212H352M352 212C376 212 366 159 400 159M352 212H400M352 212C376 212 366 265 400 265';
+  el.innerHTML = `<svg viewBox="0 0 600 420">${box(2, 2, 596, 416, 'Resource group')}${box(166, 48, 416, 260, 'Virtual network')}${box(196, 92, 366, 200, 'Azure Kubernetes Service')}
+    <path class="wire" d="${path}M379 338V292"/><path class="flow" d="${path}"/>
+    ${tile('address', 28, 180, 64, 'Public IP')}${tile('svc', 226, 180, 64, 'Service')}
+    ${[138, 191, 244].map((y) => `<rect class="tile" x="400" y="${y}" width="138" height="42" rx="12"/><image href="icons/${products.pod[0]}.svg" x="410" y="${y + 7}" width="28" height="28"/><text class="ink" x="448" y="${y + 26}">Pod</text>`).join('')}
+    ${tile('identity', 351, 338, 56)}<text x="420" y="371">Managed identity</text></svg>`;
   return el;
 }
 
@@ -64,6 +110,15 @@ const kinds = { 'break-fix': 'Incident', build: 'Build', 'day-2': 'Day 2', reque
 const backends = { terraform: 'Terraform', bicep: 'Bicep', manual: 'you, step by step' };
 const scenario = (id) => catalog.scenarios.find((s) => s.id === id);
 const busy = () => Boolean(state.job && state.job.running);
+
+/** Goes to another page. The browser's Back button returns. */
+function go(next) {
+  place = next;
+  history.pushState(place, '');
+  draw();
+  window.scrollTo(0, 0);
+}
+addEventListener('popstate', (e) => { place = e.state || { page: 'labs' }; if (state) draw(); });
 
 async function call(method, path, body) {
   const r = await fetch('/api/' + path, {
@@ -99,7 +154,9 @@ async function refresh() {
       catalog = await call('GET', 'catalog');
       catalog.scenarios.sort((a, b) => (b.mode === 'tutorial') - (a.mode === 'tutorial')); // the place to begin
     }
+    const first = !state;
     state = await call('GET', 'state');
+    if (first && (state.servicePlan || (busy() && serviceJob(state.job)))) place = { page: 'service' };
     const next = JSON.stringify(state);
     if (next !== shown) {
       shown = next;
@@ -116,10 +173,16 @@ async function refresh() {
 let offline = false;
 
 function draw() {
-  document.getElementById('info').textContent = `Subscription ${catalog.info.subscriptionId}, ${catalog.info.location}, version ${catalog.info.version}`;
+  const { subscriptionId, location: region, version } = catalog.info;
+  document.getElementById('info').textContent = `Subscription ${subscriptionId}, ${region}. AKSLab ${version}, on this computer only.`;
   const focus = document.activeElement && document.activeElement.id;
   main.removeAttribute('aria-busy');
   const job = state.job;
+  const service = place.page === 'service';
+  document.getElementById('nav').replaceChildren(
+    h('button', { type: 'button', id: 'nav-labs', 'aria-current': service ? null : 'page', onclick: () => go({ page: 'labs' }) }, state.session ? 'Current lab' : 'Labs'),
+    h('button', { type: 'button', id: 'nav-service', 'aria-current': service ? 'page' : null, onclick: () => go({ page: 'service' }) }, 'Expiry service',
+      !state.service.installed && h('span', { class: 'todo' }, 'to do')));
   const parts = [];
   if (job && job.error && dismissed !== job.error) {
     parts.push(h('div', { class: 'notice bad', role: 'alert' }, jobNames[job.kind] + ' failed: ' + job.error, h('div', { class: 'actions' },
@@ -127,60 +190,107 @@ function draw() {
   }
   if (job && job.running) dismissed = null;
   if (!state.session) checked = step = null;
-  if (state.session) parts.push(...sessionPage(state.session));
-  else if (job && job.running) parts.push(workingPage(job));
+  if (service) parts.push(...servicePage());
+  else if (state.session) parts.push(...sessionPage(state.session));
+  else if (busy() && !serviceJob(job)) parts.push(workingPage(job));
   else if (state.plan) parts.push(reviewPage(state.plan));
-  else parts.push(browsePage());
+  else if (place.page === 'scenario' && scenario(place.id)) parts.push(detail(scenario(place.id)));
+  else parts.push(...browsePage());
   main.replaceChildren(...parts);
   tick();
-  if (focus) document.getElementById(focus)?.focus();
+  if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
 }
 
-const jobNames = { prepare: 'Preflight', start: 'Start', check: 'Check', destroy: 'Destroy', refresh: 'Refresh' };
+const serviceJob = (job) => job.kind === 'prepare-bootstrap' || job.kind === 'bootstrap';
+const jobNames = { 'prepare-bootstrap': 'Preflight of the expiry service', bootstrap: 'Installing the expiry service', prepare: 'Preflight', start: 'Start', check: 'Check', destroy: 'Destroy', refresh: 'Refresh' };
+
+const groups = [
+  ['Incidents', 'Something is broken. Find the cause and repair it.', ['break-fix']],
+  ['Customer requests', 'Everything works, and the customer wants something new.', ['request']],
+  ['Build and operate', 'Design a platform, or keep one running.', ['build', 'day-2']],
+];
 
 function browsePage() {
-  selected = selected || catalog.scenarios[0].id;
-  return h('div', { class: 'browse' },
-    h('nav', { 'aria-label': 'Scenarios' }, h('ul', { class: 'scenarios' }, catalog.scenarios.map((s) => {
-      const p = state.progress[s.id];
-      return h('li', {}, h('button', { type: 'button', id: s.id, 'aria-current': String(s.id === selected), onclick: () => { selected = s.id; draw(); } },
-        h('strong', {}, s.title),
-        h('small', {}, `${s.id.toUpperCase()}, ${s.mode === 'tutorial' ? 'tutorial' : s.difficulty}`),
-        p && h('span', { class: 'score ' + (p.best === 100 ? 'good' : 'muted') }, p.best === 100 ? '✓ 100' : p.best ? String(p.best) : 'tried')));
-    }))),
-    detail(scenario(selected)));
+  const all = catalog.scenarios;
+  const first = all.find((s) => s.mode === 'tutorial');
+  const done = all.filter((s) => state.progress[s.id]?.best === 100).length;
+  return [
+    first && h('section', { class: 'band hero' },
+      h('div', {},
+        h('p', {}, 'New to AKS? Begin here.'),
+        h('h1', {}, first.title),
+        h('p', { class: 'lead' }, first.summary),
+        h('div', { class: 'actions' }, h('button', { type: 'button', class: 'light', id: first.id, onclick: () => go({ page: 'scenario', id: first.id }) }, 'Open the tutorial'),
+          h('span', {}, state.progress[first.id]?.best === 100 ? '✓ Completed' : `About ${first.minutes} minutes`))),
+      diagram()),
+    !state.service.installed && h('section', { class: 'setup' }, h('img', { src: 'icons/azure/automation.svg', alt: '', width: 44, height: 44 }),
+      h('div', {}, h('h2', {}, 'Set up the expiry service first'), h('p', {}, 'It removes a lab when its time is up, even when this computer is off. No lab starts without it.')),
+      h('button', { type: 'button', class: 'primary', id: 'to-service', onclick: () => go({ page: 'service' }) }, busy() ? 'Show progress' : 'Set it up')),
+    h('p', { class: 'tally' }, h('progress', { value: done, max: all.length, 'aria-label': 'Completed labs' }), `${done} of ${all.length} labs completed`),
+    ...groups.map(([title, text, modes]) => h('section', { class: 'group' },
+      h('div', { class: 'group-head' }, h('h2', {}, title), h('p', { class: 'muted' }, text)),
+      h('ul', { class: 'cards' }, all.filter((s) => modes.includes(s.mode)).map(card)))),
+  ].filter(Boolean);
+}
+
+function card(s) {
+  const p = state.progress[s.id];
+  return h('li', {}, h('button', { type: 'button', class: 'card', id: s.id, onclick: () => go({ page: 'scenario', id: s.id }) },
+    h('span', { class: 'card-top' }, product(usesOf(s.id)[0], 'main'),
+      p && h('span', { class: p.best === 100 ? 'good' : 'muted' }, p.best === 100 ? '✓ Completed' : p.best ? `Best score ${p.best}` : 'Tried')),
+    h('strong', {}, s.title),
+    h('span', { class: 'about' }, s.summary),
+    h('span', { class: 'meta' }, level(s.difficulty), h('span', {}, `${s.minutes} min`), h('span', {}, s.id.toUpperCase()))));
+}
+
+function level(name) {
+  const n = ['beginner', 'intermediate', 'advanced'].indexOf(name) + 1;
+  return h('span', { class: 'level' }, h('span', { class: 'dots', 'aria-hidden': 'true' }, [1, 2, 3].map((i) => h('i', { class: i <= n ? 'on' : '' }))), name[0].toUpperCase() + name.slice(1));
 }
 
 function detail(s) {
   const c = choice[s.id] = choice[s.id] || { backend: s.backends[0], minutes: s.defaultTtl };
-  const steps = [];
-  for (let m = 60; m <= s.maximumTtl; m += 30) steps.push(m);
-  const price = h('dd', { id: 'price' }, 'calculating…');
+  const times = [];
+  for (let m = 60; m <= s.maximumTtl; m += 30) times.push(m);
+  const price = h('p', { class: 'price', id: 'price' }, '…');
+  const about = h('p', { class: 'muted' }, 'Calculating the price');
   const refused = h('p', { class: 'notice warn', hidden: true });
-  const review = h('button', { type: 'button', class: 'primary', id: 'review',
+  const ready = state.service.installed;
+  const review = h('button', { type: 'button', class: 'primary', id: 'review', disabled: busy(),
     onclick: () => act('prepare', { scenario: s.id, backend: c.backend, minutes: c.minutes }) }, 'Review costs and start');
   loadPrice(s.id, c.minutes).then((r) => {
-    price.textContent = r.error || `about ${euro(r.estimate.total)} for ${duration(c.minutes)}, tax and deletion time included`;
+    price.textContent = r.error ? 'No price' : euro(r.estimate.total);
+    about.textContent = r.error || `Estimate for ${duration(c.minutes)}, with tax and deletion time`;
     refused.hidden = !r.refused;
     refused.textContent = r.refused || '';
-    review.disabled = Boolean(r.refused);
+    review.disabled = Boolean(r.refused) || busy();
   });
-  const select = (label, id, options, value, set) => h('label', {}, label, h('select', { id, onchange: (e) => { set(e.target.value); draw(); } },
+  return h('div', {},
+    h('button', { type: 'button', class: 'back', id: 'all', onclick: () => go({ page: 'labs' }) }, '← All labs'),
+    h('div', { class: 'split' },
+      h('section', { 'aria-labelledby': 'title' },
+        h('span', { class: 'kind ' + s.mode }, kinds[s.mode]),
+        h('h1', { id: 'title' }, s.title),
+        h('p', { class: 'lead' }, s.summary),
+        h('div', { class: 'products' }, usesOf(s.id).map((k) => product(k, 'chip'))),
+        h('dl', { class: 'facts' },
+          h('dt', {}, 'Topic'), h('dd', {}, s.category[0].toUpperCase() + s.category.slice(1)),
+          h('dt', {}, 'Level'), h('dd', {}, level(s.difficulty)),
+          h('dt', {}, 'Working time'), h('dd', {}, `about ${s.minutes} minutes`),
+          h('dt', {}, s.mode === 'tutorial' ? 'You start with' : 'Deploys'), h('dd', {}, s.infrastructure),
+          h('dt', {}, 'Status'), h('dd', {}, s.status === 'experimental' ? 'experimental: not yet accepted on live Azure' : s.status))),
+      h('aside', { class: 'panel order', 'aria-label': 'Start' },
+        price, about,
+        s.backends.length > 1 && select('Deploy with', 'backend', s.backends.map((b) => [b, backends[b]]), c.backend, (v) => { c.backend = v; }),
+        select('Lifetime (cannot be extended)', 'minutes', times.map((m) => [m, duration(m) + (m === s.defaultTtl ? ' (advised)' : '')]), c.minutes, (v) => { c.minutes = Number(v); }),
+        refused,
+        ready ? review : h('button', { type: 'button', class: 'primary', id: 'to-service', onclick: () => go({ page: 'service' }) }, 'Set up the expiry service first'),
+        h('p', { class: 'muted small' }, 'Nothing is created before you approve the price.'))));
+}
+
+function select(label, id, options, value, set) {
+  return h('label', { class: 'field' }, label, h('select', { id, onchange: (e) => { set(e.target.value); draw(); } },
     options.map(([v, text]) => h('option', { value: v, selected: String(v) === String(value) }, text))));
-  return h('section', { class: 'panel', 'aria-labelledby': 'title' },
-    h('h2', { id: 'title' }, s.title),
-    h('p', {}, s.summary),
-    h('dl', { class: 'facts' },
-      h('dt', {}, 'Exercise'), h('dd', {}, `${kinds[s.mode]}, ${s.category}, ${s.difficulty}`),
-      h('dt', {}, 'Working time'), h('dd', {}, `about ${s.minutes} minutes`),
-      h('dt', {}, s.mode === 'tutorial' ? 'You start with' : 'Deploys'), h('dd', {}, s.infrastructure),
-      h('dt', {}, 'Estimate'), price,
-      h('dt', {}, 'Status'), h('dd', {}, s.status === 'experimental' ? 'experimental: not yet accepted on live Azure' : s.status)),
-    h('div', { class: 'choices' },
-      s.backends.length > 1 && select('Deploy with', 'backend', s.backends.map((b) => [b, backends[b]]), c.backend, (v) => { c.backend = v; }),
-      select('Lifetime (cannot be extended)', 'minutes', steps.map((m) => [m, duration(m) + (m === s.defaultTtl ? ' (advised)' : '')]), c.minutes, (v) => { c.minutes = Number(v); })),
-    refused,
-    h('div', { class: 'actions' }, review, h('span', { class: 'muted' }, 'Nothing is created before you approve the price.')));
 }
 
 function loadPrice(id, minutes) {
@@ -193,10 +303,88 @@ function loadPrice(id, minutes) {
 }
 
 function workingPage(job) {
-  return h('section', { class: 'panel', 'aria-live': 'polite' },
-    h('h2', {}, job.kind === 'prepare' ? 'Checking your subscription and the price' : jobNames[job.kind]),
-    h('p', { class: 'working' }, job.messages.at(-1) || 'Working'),
+  return h('section', { class: 'panel narrow' },
+    h('h1', {}, job.kind === 'prepare' ? 'Checking your subscription and the price' : jobNames[job.kind]),
+    progressLog(job),
     h('div', { class: 'actions' }, h('button', { type: 'button', id: 'cancel', onclick: () => act('cancel') }, 'Cancel')));
+}
+
+/** What an operation did so far; the last line is what it is doing now. */
+function progressLog(job) {
+  const lines = job.messages.length ? job.messages : ['Working'];
+  return h('ol', { class: 'progress', 'aria-live': 'polite' }, lines.map((m, i) => h('li', { class: i === lines.length - 1 ? 'working' : 'past' }, m)));
+}
+
+function servicePage() {
+  const { service, servicePlan, job } = state;
+  const running = busy() && serviceJob(job);
+  let side;
+  if (running) {
+    side = h('section', { class: 'panel' }, h('h2', {}, job.kind === 'bootstrap' ? 'Installing' : 'Checking your subscription and the price'), progressLog(job),
+      job.kind === 'bootstrap' ? h('p', { class: 'muted' }, 'This can take up to 20 minutes, because new permissions need time to work. Keep ', h('code', {}, 'akslab web'), ' running in the terminal; you may close this page.')
+        : h('div', { class: 'actions' }, h('button', { type: 'button', id: 'cancel', onclick: () => act('cancel') }, 'Cancel')));
+  } else if (servicePlan) side = serviceReview(servicePlan);
+  else side = h('div', { class: 'stack' }, service.installed && serviceStatus(service), serviceForm(service));
+  return [h('div', { class: 'split even' },
+    h('section', {},
+      h('h1', {}, 'Expiry service'),
+      h('p', { class: 'lead' }, 'A small job in your own subscription that removes a lab when its time is up, even when this computer is off.'),
+      h('h2', {}, 'What it creates'),
+      h('ul', { class: 'creates' }, h('li', {}, product('group'), h('span', {}, h('code', {}, service.resourceGroup), ' stays until you uninstall it')),
+        h('li', {}, product('automation'), h('span', {}, 'looks for expired labs every hour')), h('li', {}, product('storage'), h('span', {}, 'holds the list of labs'))),
+      h('h2', {}, 'What it may do'),
+      h('ul', {}, h('li', {}, 'Read the names and tags of resource groups in this subscription'), h('li', {}, 'Read and write its own list of labs'), h('li', {}, 'Delete a lab: it gets Contributor on the resource groups of that lab only, when the lab starts')),
+      h('p', { class: 'muted' }, 'You need the Owner role on the subscription. To remove the service, run ', h('code', {}, 'akslab bootstrap --uninstall'), ' in your terminal.')),
+    side)];
+}
+
+function serviceStatus(service) {
+  const text = h('p', { role: 'status' });
+  const show = (f) => {
+    text.className = 'notice ' + (!f ? 'muted' : f.severity === 'OK' ? 'good' : 'warn');
+    text.textContent = !f ? 'Asking Azure how the service is doing…' : f.severity === 'OK' ? `Working: ${f.detail.replace(/m0s\b/, ' min')}.` : `Needs attention: ${f.detail}.` + (f.remedy === 'akslab bootstrap' ? ' Update it below.' : f.remedy ? ` Try: ${f.remedy}` : '');
+  };
+  if (health.of !== service.installedAt) {
+    const mine = health = { of: service.installedAt };
+    mine.answer = call('POST', 'service').catch((e) => ({ severity: 'WARNING', detail: e.message }));
+  }
+  show(health.finding);
+  const mine = health;
+  mine.answer.then((f) => { mine.finding = f; if (mine === health) show(f); });
+  return h('section', { class: 'panel' }, h('h2', {}, 'Installed'), text,
+    h('dl', { class: 'facts' }, h('dt', {}, 'Built by'), h('dd', {}, backends[service.backend]), h('dt', {}, 'Region'), h('dd', {}, service.location),
+      h('dt', {}, 'Last updated'), h('dd', {}, new Date(service.installedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }))),
+    h('div', { class: 'actions' }, h('button', { type: 'button', id: 'again', onclick: () => { health = { of: '' }; draw(); } }, 'Check again')));
+}
+
+function serviceForm(service) {
+  const input = (label, key, props) => h('label', { class: 'field' }, label, h('input', { id: 'service-' + key, value: form[key], oninput: (e) => { form[key] = e.target.value; }, ...props }));
+  const backend = service.installed ? service.backend : form.backend;
+  const submit = () => {
+    const budget = Number(form.budget || 0), email = form.email.trim();
+    if (!Number.isInteger(budget) || budget < 0) return problem('The budget must be a whole number.');
+    return act('prepare-bootstrap', { backend, budget, emails: email ? email.split(/[\s,;]+/) : [] });
+  };
+  return h('section', { class: 'panel order' },
+    h('h2', {}, service.installed ? 'Update or repair' : 'Install'),
+    service.installed && h('p', {}, 'Installing again updates the service and repeats its health check. If you set a budget alert before, enter it again.'),
+    !service.installed && select('Build with', 'service-backend', ['bicep', 'terraform'].map((b) => [b, backends[b]]), form.backend, (v) => { form.backend = v; }),
+    h('fieldset', {}, h('legend', {}, 'Budget alert (optional)'),
+      input('EUR per month', 'budget', { type: 'number', min: 1, step: 1, inputmode: 'numeric', placeholder: 'none' }),
+      input('Send it to', 'email', { type: 'text', inputmode: 'email', autocomplete: 'email', placeholder: 'you@example.com' })),
+    h('p', { class: 'muted small' }, 'Azure sends an email at 50, 80 and 100%. It does not stop the spending.'),
+    h('button', { type: 'button', class: 'primary', id: 'service-review', disabled: busy(), onclick: submit }, service.installed ? 'Review the update' : 'Review costs and install'),
+    h('p', { class: 'muted small' }, 'Nothing is created before you approve the price.'));
+}
+
+function serviceReview(p) {
+  return h('section', { class: 'panel' },
+    h('h2', {}, p.update ? 'Review the update' : 'Review the installation'),
+    h('p', { class: 'price' }, euro(p.estimate.total)), h('p', { class: 'muted' }, 'Estimate per month, with tax, plus cents for storage. This continues until you uninstall the service.'),
+    h('dl', { class: 'facts' }, h('dt', {}, 'Subscription'), h('dd', {}, p.subscription), h('dt', {}, 'Region'), h('dd', {}, p.location), h('dt', {}, 'Built by'), h('dd', {}, backends[p.backend]),
+      h('dt', {}, 'Budget alert'), h('dd', {}, p.budget ? `EUR ${p.budget} per month, to ${p.emails.join(', ')}` : p.update ? 'not set in this update' : 'none')),
+    h('div', { class: 'actions' }, h('button', { type: 'button', class: 'primary', id: 'service-install', onclick: () => act('bootstrap', { plan: p.id }) }, p.update ? 'Update these resources' : 'Create these resources'),
+      h('button', { type: 'button', id: 'back', onclick: () => act('cancel') }, 'Back')));
 }
 
 function reviewPage(p) {
@@ -205,8 +393,8 @@ function reviewPage(p) {
   const start = h('button', { type: 'button', class: 'primary', id: 'start', disabled: over,
     onclick: () => { tab = 'ticket'; step = checked = null; opened.clear(); act('start', { plan: p.id, acceptCost: over }); } }, manual ? 'Start the tutorial' : 'Create these billable resources');
   const e = p.estimate;
-  return h('section', { class: 'panel' },
-    h('h2', {}, 'Review: ' + scenario(p.scenario).title),
+  return h('section', { class: 'panel narrow' },
+    h('h1', {}, 'Review: ' + scenario(p.scenario).title),
     h('dl', { class: 'facts' },
       h('dt', {}, 'Subscription'), h('dd', {}, p.subscription),
       h('dt', {}, 'Region'), h('dd', {}, `${p.location}, Kubernetes ${p.kubernetesVersion}`),
@@ -246,16 +434,16 @@ function sessionPage(s) {
   const panels = { ticket: () => ticketPanel(s), steps: () => stepsPanel(s), access: () => accessPanel(s), hints: () => hintsPanel(s), result: () => resultPanel(s), solution: () => solutionPanel(s), activity: () => activityPanel(s) };
   const id = s.id;
   return [
-    h('div', { class: 'session-head' },
+    h('div', { class: 'band session-head' },
       h('div', {},
-        h('h2', {}, sc ? sc.title : s.scenario),
-        h('p', { 'aria-live': 'polite' }, h('span', { class: s.state === 'COMPLETED' ? 'good' : /FAILED|PENDING/.test(s.state) ? 'bad' : '' }, states[s.state] || s.state), ', ',
-          h('span', { class: 'left', id: 'left' }), h('span', { class: 'muted' }, `, estimate ${euro(s.estimateEur)}`))),
+        h('h1', {}, sc ? sc.title : s.scenario),
+        h('p', { 'aria-live': 'polite' }, h('span', { class: 'pill' + (/FAILED|PENDING/.test(s.state) ? ' alarm' : '') }, states[s.state] || s.state),
+          h('span', { class: 'left', id: 'left' }), h('span', {}, `Estimate ${euro(s.estimateEur)}`))),
       h('div', { class: 'actions' },
-        s.usable && !tutorial && h('button', { type: 'button', class: 'primary', id: 'check', disabled: busy(), onclick: () => { tab = 'result'; act('check', { session: id }); } }, 'Check my solution'),
+        s.usable && !tutorial && h('button', { type: 'button', class: 'light', id: 'check', disabled: busy(), onclick: () => { tab = 'result'; act('check', { session: id }); } }, 'Check my solution'),
         starting
-          ? h('button', { type: 'button', class: 'danger', id: 'cancel', onclick: () => confirm('Cancel the start?', 'AKSLab stops the deployment and removes what was already created. That takes a few minutes.', 'Cancel and remove', () => act('cancel')) }, 'Cancel start')
-          : h('button', { type: 'button', class: 'danger', id: 'destroy', disabled: busy(), onclick: () => confirm('Destroy this session?', `This deletes ${s.resourceGroups.join(' and ')}, with everything in them.`, 'Destroy', () => { tab = 'activity'; act('destroy', { session: id }); }) }, 'Destroy'))),
+          ? h('button', { type: 'button', id: 'cancel', onclick: () => confirm('Cancel the start?', 'AKSLab stops the deployment and removes what was already created. That takes a few minutes.', 'Cancel and remove', () => act('cancel')) }, 'Cancel start')
+          : h('button', { type: 'button', id: 'destroy', disabled: busy(), onclick: () => confirm('Destroy this session?', `This deletes ${s.resourceGroups.join(' and ')}, with everything in them.`, 'Destroy', () => { tab = 'activity'; act('destroy', { session: id }); }) }, 'Destroy'))),
     running && h('p', { class: 'working', 'aria-live': 'polite' }, running.messages.at(-1) || jobNames[running.kind] + ' is running'),
     s.expired && !running && h('p', { class: 'notice warn' }, 'The lifetime has passed. The expiry service removes this lab; Destroy does it now and confirms the result.'),
     s.state === 'CLEANUP_PENDING' && !running && h('p', { class: 'notice bad' }, 'Azure has not finished the removal, so costs may continue. Destroy again; the expiry service also keeps trying.'),
@@ -286,24 +474,24 @@ function stepsPanel(s) {
   const last = s.steps.length - 1;
   const n = Math.min(step ?? s.stepsDone, last);
   const at = s.steps[n];
-  const go = (to) => { step = to; draw(); window.scrollTo(0, 0); };
+  const show = (to) => { step = to; draw(); window.scrollTo(0, 0); };
   const commands = h('details', { open: opened.has(n), ontoggle: (e) => { if (e.target.open) opened.add(n); else opened.delete(n); } },
     h('summary', { id: 'commands' }, 'Show the commands'), prose(at.commands));
   return h('div', { class: 'steps' },
     h('nav', { 'aria-label': 'Steps' }, h('ol', {}, s.steps.map((x, i) => {
       const done = i < s.stepsDone;
-      return h('li', {}, h('button', { type: 'button', id: 'step-' + i, 'aria-current': i === n ? 'step' : null, onclick: () => go(i) },
+      return h('li', {}, h('button', { type: 'button', id: 'step-' + i, 'aria-current': i === n ? 'step' : null, onclick: () => show(i) },
         h('span', { class: 'mark' + (done ? ' good' : ''), 'aria-hidden': 'true' }, done ? '✓' : String(i + 1)), h('span', {}, x.title, done && h('span', { class: 'hidden' }, ' (done)'))));
     }))),
     h('div', { class: 'step' },
-      h('p', { class: 'muted' }, `Step ${n + 1} of ${s.steps.length}`),
+      h('div', { class: 'step-top' }, h('p', { class: 'muted' }, `Step ${n + 1} of ${s.steps.length}`), stepProducts[s.scenario]?.[n] && product(stepProducts[s.scenario][n], 'chip')),
       h('h2', {}, at.title),
       prose(at.text),
       commands,
       stepResult(s, n),
       h('div', { class: 'actions' },
         h('button', { type: 'button', class: n < s.stepsDone ? '' : 'primary', id: 'check', disabled: busy(), onclick: () => { step = checked = n; act('check', { session: s.id }); } }, n < s.stepsDone ? 'Check again' : 'Check this step'),
-        n < s.stepsDone && n < last && h('button', { type: 'button', class: 'primary', id: 'next', onclick: () => go(n + 1) }, `Next: ${s.steps[n + 1].title}`))));
+        n < s.stepsDone && n < last && h('button', { type: 'button', class: 'primary', id: 'next', onclick: () => show(n + 1) }, `Next: ${s.steps[n + 1].title}`))));
 }
 
 /** What the last check said, only about a step that is done or that was asked for. */
@@ -340,7 +528,8 @@ function resultPanel(s) {
   if (!r) return h('p', { class: 'muted' }, 'Not checked yet. A check looks at the actual state in Azure and Kubernetes and repairs nothing.');
   const tone = { PASS: 'good', FAIL: 'bad', ERROR: 'warn', SKIPPED: 'muted' };
   return h('div', {},
-    h('p', { class: 'score-total' }, `${r.score} of ${r.maxScore}`),
+    h('p', { class: 'price' }, `${r.score} of ${r.maxScore}`),
+    h('progress', { value: r.score, max: r.maxScore, 'aria-label': 'Score' }),
     h('p', { class: 'muted' }, 'Checked at ' + clock(r.finishedAt)),
     h('ul', { class: 'checks' }, r.checks.map((c) => h('li', {},
       h('span', { class: 'state ' + tone[c.state] }, c.state),
@@ -379,7 +568,7 @@ function tick() {
   if (!el || !state.session) return;
   const minutes = Math.ceil((new Date(state.session.expiresAt) - Date.now()) / 60000);
   el.textContent = minutes > 0 ? duration(minutes) + ' left' : 'expired';
-  el.classList.toggle('bad', minutes <= 15);
+  el.classList.toggle('alarm', minutes <= 15);
 }
 setInterval(() => { if (state) tick(); }, 10000);
 refresh();

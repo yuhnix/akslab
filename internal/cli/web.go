@@ -85,6 +85,37 @@ func (l *lab) Info() web.Info {
 	return web.Info{Version: version.Version, SubscriptionID: l.engine.Config.Safety.SubscriptionID, Location: l.engine.Config.Location}
 }
 
+func (l *lab) Service() (web.Service, error) {
+	c, err := l.app.loadConfig() // the command line may have changed it
+	b := c.Bootstrap
+	return web.Service{Installed: b.Installed(), Backend: b.Backend, Location: b.Location, ResourceGroup: safety.ControlResourceGroup, InstalledAt: b.InstalledAt}, err
+}
+
+func (l *lab) ServiceHealth(ctx context.Context) (engine.Finding, error) {
+	e, err := l.open(nil)
+	if err != nil {
+		return engine.Finding{}, err
+	}
+	return e.ExpiryService(ctx), nil
+}
+
+func (l *lab) PrepareBootstrap(ctx context.Context, report func(string), backend string, budget int, emails []string) (*engine.BootstrapPlan, error) {
+	e, err := l.open(report)
+	if err != nil {
+		return nil, err
+	}
+	e.Report("Checking tools, permissions and the price")
+	return e.PrepareBootstrap(ctx, backend, budget, emails)
+}
+
+func (l *lab) Bootstrap(ctx context.Context, report func(string), p *engine.BootstrapPlan) error {
+	e, err := l.open(report)
+	if err != nil {
+		return err
+	}
+	return l.app.install(ctx, e, p)
+}
+
 func (l *lab) Scenarios() []*catalog.Scenario                    { return l.engine.Catalog.List() }
 func (l *lab) Sessions() ([]*session.Session, error)             { return l.engine.Store.List() }
 func (l *lab) Events(id string) ([]store.Event, error)           { return l.engine.Store.Events(id) }

@@ -49,7 +49,7 @@ func (e *Engine) PrepareBootstrap(ctx context.Context, backend string, budgetEUR
 		return nil, fmt.Errorf("the expiry service was installed with %s; uninstall it before switching backend", installed.Backend)
 	}
 	if budgetEUR < 0 || budgetEUR > 0 && len(emails) == 0 {
-		return nil, errors.New("a budget needs a positive amount and at least one --budget-email")
+		return nil, errors.New("a budget needs a positive amount and at least one contact email address")
 	}
 	if err := p.Preflight(ctx); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrPreflight, err)
@@ -223,6 +223,9 @@ func (e *Engine) proveJanitor(ctx context.Context, account string, params map[st
 	}
 	return nil
 }
+
+// ExpiryService reports whether the expiry service demonstrably works.
+func (e *Engine) ExpiryService(ctx context.Context) Finding { return e.janitorHealth(ctx) }
 
 // Uninstall removes the expiry service after every session is gone.
 func (e *Engine) Uninstall(ctx context.Context) error {

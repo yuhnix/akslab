@@ -13,7 +13,7 @@ for arch in amd64 arm64; do
   CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -buildvcs=false \
     -ldflags "-s -w -buildid= -X github.com/yuhnix/akslab/internal/version.Version=$version" \
     -o "dist/$name/akslab" ./cmd/akslab
-  cp LICENSE README.md CHANGELOG.md "dist/$name/"
+  cp LICENSE NOTICE.md README.md CHANGELOG.md "dist/$name/"
   tar -C dist --sort=name --owner=0 --group=0 --numeric-owner --mode=go=rX,u+rw --mtime="@$epoch" -cf - "$name" | gzip -n >"dist/$name.tar.gz"
   rm -r "dist/$name"
 done
