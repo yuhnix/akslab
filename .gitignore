@@ -1,0 +1,10 @@
+/bin/
+/dist/
+/evidence/
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.auto.tfvars.json
+kubeconfig
+.env

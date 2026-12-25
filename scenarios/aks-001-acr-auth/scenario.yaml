@@ -1,0 +1,107 @@
+apiVersion: akslab.io/v1alpha1
+kind: Scenario
+metadata:
+  id: aks-001
+  version: 0.1.0
+  title: The Forbidden Registry
+  category: identity
+  difficulty: beginner
+  mode: break-fix
+  status: experimental
+  summary: >-
+    New Pods stay unready after an application moved to a private container
+    registry. Find out why and restore it without weakening registry security.
+spec:
+  estimatedMinutes: 25
+  backends: [terraform, bicep]
+  prerequisites:
+    providers:
+      - Microsoft.ContainerService
+      - Microsoft.ContainerRegistry
+      - Microsoft.Compute
+      - Microsoft.Network
+      - Microsoft.ManagedIdentity
+      - Microsoft.Storage
+    minimumSystemNodes: 2
+    nodeOsDiskSizeGb: 64
+    approvedNodeSkus: [Standard_D4as_v5, Standard_D4as_v6]
+  infrastructure:
+    terraform: terraform
+    bicep: bicep/main.bicep
+    summary: AKS (Free tier, two system nodes) and a Basic container registry
+  limits:
+    defaultTtlMinutes: 120
+    maximumTtlMinutes: 240
+    costClass: basic
+  pricing:
+    profile: aks-acr-basic
+    assumptions:
+      internetEgressGiB: 1
+      registryStorageGiB: 1
+      loadBalancerDataGiB: 1
+  workload:
+    namespace: akslab-app
+    deployment: inventory-api
+    serviceAccount: inventory-api
+    replicas: 2
+  images:
+    # .NET sample application (MIT), chiseled, non-root, listens on 8080.
+    - name: inventory
+      source: mcr.microsoft.com/dotnet/samples@sha256:9628a62d214f693b20697c010ba90288a7b2ba0961ece490526e7a51d5a83877
+      repository: inventory/api
+      tag: 1.0.0
+  setup:
+    operations:
+      - type: acr.assertNoPullGrant
+        params:
+          registry: acr
+      - type: acr.importImage
+        params:
+          registry: acr
+          image: inventory
+      - type: kubernetes.apply
+        params:
+          manifest: manifests/app.yaml
+          registry: acr
+      - type: expectInitialState
+        params:
+          condition: registryAuthenticationFailure
+          timeoutSeconds: 300
+  validation:
+    checks:
+      - id: kubelet-registry-role
+        title: Kubelet registry permission
+        type: azure.acr.pullRole
+        points: 30
+        required: true
+        params:
+          registry: acr
+      - id: application-ready
+        title: Deployment ready
+        type: kubernetes.deploymentReady
+        points: 25
+        required: true
+        params:
+          registry: acr
+          image: inventory
+          timeoutSeconds: 60
+      - id: private-image-fresh-pull
+        title: Fresh private image pull
+        type: kubernetes.imagePullProbe
+        points: 30
+        required: true
+        params:
+          registry: acr
+          image: inventory
+          timeoutSeconds: 120
+      - id: secure-authentication
+        title: Secure authentication
+        type: azure.acr.secureAuthentication
+        points: 15
+        required: true
+        params:
+          registry: acr
+  documents:
+    challenge: challenge.md
+    hints: hints.md
+    solution: solution.md

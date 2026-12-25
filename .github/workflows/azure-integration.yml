@@ -1,0 +1,75 @@
+# PAID. Deploys real AKS clusters. Manual only, and only after approval of the
+# protected environment `azure-integration`, which must have required reviewers and
+# be limited to the main branch. It uses workload identity federation; the
+# repository holds no Azure secret.
+name: azure-integration
+on:
+  workflow_dispatch:
+    inputs:
+      backend:
+        description: Backend to test
+        type: choice
+        options: [both, terraform, bicep]
+      confirm:
+        description: Type "deploy paid resources" to continue
+        required: true
+permissions:
+  contents: read
+  id-token: write
+concurrency: # one session at a time
+  group: azure-integration
+  cancel-in-progress: false
+
+jobs:
+  acceptance:
+    if: inputs.confirm == 'deploy paid resources' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: azure-integration
+    timeout-minutes: 170
+    strategy:
+      max-parallel: 1
+      fail-fast: true
+      matrix:
+        backend: ${{ fromJSON(inputs.backend == 'both' && '["terraform","bicep"]' || format('["{0}"]', inputs.backend)) }}
+    env:
+      AKSLAB_LIVE: "yes"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - run: make build
+      - run: az bicep install && sudo az aks install-cli
+      - name: Restore the AKSLab configuration
+        # The config.yaml of an existing `akslab bootstrap`. It contains no secrets.
+        run: mkdir -p ~/.config/akslab && printf '%s' "$CONFIG" >~/.config/akslab/config.yaml && chmod 600 ~/.config/akslab/config.yaml
+        env:
+          CONFIG: ${{ vars.AKSLAB_CONFIG }}
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - run: scripts/live-acceptance.sh ${{ matrix.backend }}
+      # The federated sign-in may have expired by now, so sign in again and make sure.
+      - if: always()
+        uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - if: always()
+        name: Remove whatever is left
+        run: |
+          if bin/akslab status --json | jq -e '.data != null' >/dev/null; then bin/akslab destroy --yes; fi
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: evidence-${{ matrix.backend }}
+          path: evidence/
+          retention-days: 90

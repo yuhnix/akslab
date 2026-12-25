@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://akslab.io/schemas/bootstrap-outputs-v1.schema.json",
+  "title": "AKSLab bootstrap output contract",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "subscriptionId", "tenantId", "resourceGroupName", "automationAccountId", "runtimeEnvironmentName", "scheduleName", "janitorPrincipalId", "storageAccountId", "tableEndpoint", "tableName"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "subscriptionId": { "$ref": "#/$defs/guid" },
+    "tenantId": { "$ref": "#/$defs/guid" },
+    "resourceGroupName": { "type": "string", "minLength": 1 },
+    "automationAccountId": { "$ref": "#/$defs/resourceId" },
+    "runtimeEnvironmentName": { "type": "string", "minLength": 1 },
+    "scheduleName": { "type": "string", "minLength": 1 },
+    "janitorPrincipalId": { "$ref": "#/$defs/guid" },
+    "storageAccountId": { "$ref": "#/$defs/resourceId" },
+    "tableEndpoint": { "type": "string", "pattern": "^https://[a-z0-9]+\\.table\\.[a-z0-9.-]+/?$" },
+    "tableName": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9]{2,62}$" }
+  },
+  "$defs": {
+    "guid": { "type": "string", "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" },
+    "resourceId": { "type": "string", "pattern": "^/subscriptions/[^/]+/resource[gG]roups/[^/]+/providers/.+$" }
+  }
+}

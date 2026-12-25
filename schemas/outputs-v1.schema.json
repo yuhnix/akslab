@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://akslab.io/schemas/outputs-v1.schema.json",
+  "title": "AKSLab provisioning output contract",
+  "description": "Produced identically by both backends. Never contains credentials.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "sessionId", "subscriptionId", "tenantId", "resourceGroupName", "nodeResourceGroupName", "aks", "resources"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "sessionId": { "type": "string", "pattern": "^[a-z0-9]{10}$" },
+    "subscriptionId": { "$ref": "#/$defs/guid" },
+    "tenantId": { "$ref": "#/$defs/guid" },
+    "resourceGroupName": { "type": "string", "pattern": "^rg-akslab-[a-z0-9]{10}$" },
+    "nodeResourceGroupName": { "type": "string", "pattern": "^rg-akslab-[a-z0-9]{10}-nodes$" },
+    "aks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["resourceId", "name", "kubeletObjectId"],
+      "properties": {
+        "resourceId": { "$ref": "#/$defs/resourceId" },
+        "name": { "type": "string", "minLength": 1 },
+        "kubeletObjectId": { "$ref": "#/$defs/guid" }
+      }
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "acr": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["resourceId", "name", "loginServer"],
+          "properties": {
+            "resourceId": { "$ref": "#/$defs/resourceId" },
+            "name": { "type": "string", "pattern": "^[a-zA-Z0-9]{5,50}$" },
+            "loginServer": { "type": "string", "pattern": "^[a-z0-9-]+\\.azurecr\\.io$" }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "guid": { "type": "string", "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" },
+    "resourceId": { "type": "string", "pattern": "^/subscriptions/[^/]+/resource[gG]roups/[^/]+/providers/.+$" }
+  }
+}

@@ -1,0 +1,116 @@
+package catalog
+
+import (
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	akslab "github.com/yuhnix/akslab"
+)
+
+func TestBundledCatalog(t *testing.T) {
+	c, err := Load(akslab.Assets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := c.Get("AKS-001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hints, _ := s.Hints()
+	if len(hints) != 3 {
+		t.Fatalf("got %d hints", len(hints))
+	}
+	img, _ := s.Image("inventory")
+	if ref := img.PrivateRef("x.azurecr.io"); !strings.HasPrefix(ref, "x.azurecr.io/inventory/api@sha256:") {
+		t.Fatal(ref)
+	}
+	if _, err := c.Get("aks-999"); err == nil {
+		t.Fatal("unknown scenario found")
+	}
+}
+
+// Learner-facing text must not give away the root cause.
+func TestNoSpoilers(t *testing.T) {
+	c, _ := Load(akslab.Assets)
+	for _, s := range c.List() {
+		challenge, _ := s.Challenge()
+		hints, _ := s.ReadFile(s.Spec.Documents.Hints)
+		public := strings.ToLower(challenge + s.Metadata.Summary + s.Spec.Infrastructure.Summary + string(hints))
+		for _, spoiler := range []string{"acrpull", "role assignment create", "attach-acr"} {
+			if strings.Contains(public, spoiler) {
+				t.Errorf("%s: %q appears before the solution", s.Metadata.ID, spoiler)
+			}
+		}
+	}
+}
+
+func bundle(t *testing.T, mutate func(yaml string) string) fstest.MapFS {
+	t.Helper()
+	out := fstest.MapFS{}
+	const dir = "scenarios/aks-001-acr-auth"
+	_ = fs.WalkDir(akslab.Assets, dir, func(p string, d fs.DirEntry, _ error) error {
+		if !d.IsDir() {
+			raw, _ := fs.ReadFile(akslab.Assets, p)
+			out[p] = &fstest.MapFile{Data: raw}
+		}
+		return nil
+	})
+	f := out[dir+"/scenario.yaml"]
+	changed := mutate(string(f.Data))
+	if changed == string(f.Data) {
+		t.Fatal("mutation had no effect")
+	}
+	f.Data = []byte(changed)
+	return out
+}
+
+func TestInvalidScenariosAreRejected(t *testing.T) {
+	for name, r := range map[string][2]string{
+		"unknown key":         {"  estimatedMinutes: 25", "  estimatedMinutes: 25\n  script: rm -rf /"},
+		"path traversal":      {"solution: solution.md", "solution: ../../janitor/runbook/Invoke-AksLabJanitor.ps1"},
+		"absolute path":       {"manifest: manifests/app.yaml", "manifest: /etc/passwd"},
+		"missing file":        {"hints: hints.md", "hints: nohints.md"},
+		"unpinned image":      {"@sha256:9628a62d214f693b20697c010ba90288a7b2ba0961ece490526e7a51d5a83877", ":latest"},
+		"untrusted registry":  {"source: mcr.microsoft.com/", "source: evil.example.com/"},
+		"points":              {"points: 30", "points: 31"},
+		"single backend":      {"[terraform, bicep]", "[terraform]"},
+		"unknown check type":  {"type: kubernetes.deploymentReady", "type: shell.command"},
+		"wrong params":        {"          registry: acr\n      - type: acr.importImage", "          registry: acr\n          image: inventory\n      - type: acr.importImage"},
+		"unsupported version": {"akslab.io/v1alpha1", "akslab.io/v9"},
+		"foreign namespace":   {"namespace: akslab-app", "namespace: kube-system"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fsys := bundle(t, func(y string) string { return strings.Replace(y, r[0], r[1], 1) })
+			if _, err := Load(fsys); err == nil {
+				t.Fatal("accepted")
+			}
+		})
+	}
+}
+
+func TestDuplicateIDsAreRejected(t *testing.T) {
+	fsys := bundle(t, func(y string) string { return y + "\n" })
+	for p, f := range fsys {
+		fsys[strings.Replace(p, "aks-001-acr-auth", "copy", 1)] = f
+	}
+	if _, err := Load(fsys); err == nil || !strings.Contains(err.Error(), "duplicate scenario") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestSymlinksAreRejected(t *testing.T) {
+	root := t.TempDir()
+	if err := os.CopyFS(root, bundle(t, func(y string) string { return y + "\n" })); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/etc/hostname", filepath.Join(root, "scenarios/aks-001-acr-auth/extra.md")); err != nil {
+		t.Skip(err)
+	}
+	if _, err := Load(os.DirFS(root)); err == nil {
+		t.Fatal("symlink accepted")
+	}
+}

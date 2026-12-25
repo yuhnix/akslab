@@ -1,0 +1,21 @@
+# Persistent cost of the expiry service, per 730-hour month.
+schemaVersion: 1
+id: expiry-service
+version: 1
+expensive: false
+marginMinutes: 0
+components:
+  - id: automation-runtime
+    title: Automation runtime (hourly sweep, one minute each, free minutes ignored)
+    mandatory: true
+    meter:
+      region: session
+      serviceName: Automation
+      productName: Process Automation
+      skuName: Basic
+      meterName: Basic Runtime
+      unitOfMeasure: 1 Minute
+      tier: highest-price
+    quantity: { per: hour, count: "1" }
+excluded:
+  - Table storage and transactions for the session registry (a few cents a month at most)

@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://akslab.io/schemas/report-v1.schema.json",
+  "title": "AKSLab validation report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "sessionId", "scenarioId", "scenarioVersion", "startedAt", "finishedAt", "score", "maxScore", "complete", "checks"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "sessionId": { "type": "string" },
+    "scenarioId": { "type": "string" },
+    "scenarioVersion": { "type": "string" },
+    "startedAt": { "type": "string", "format": "date-time" },
+    "finishedAt": { "type": "string", "format": "date-time" },
+    "score": { "type": "integer", "minimum": 0 },
+    "maxScore": { "type": "integer", "minimum": 1 },
+    "complete": { "type": "boolean" },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "title", "state", "required", "points", "maxPoints", "feedback", "startedAt", "finishedAt"],
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "state": { "enum": ["PASS", "FAIL", "ERROR", "SKIPPED"] },
+          "required": { "type": "boolean" },
+          "points": { "type": "integer", "minimum": 0 },
+          "maxPoints": { "type": "integer", "minimum": 0 },
+          "feedback": { "type": "string" },
+          "evidence": { "type": "array", "items": { "type": "string" } },
+          "errorCategory": { "enum": ["authorization", "timeout", "unreachable", "dependency", "internal"] },
+          "startedAt": { "type": "string", "format": "date-time" },
+          "finishedAt": { "type": "string", "format": "date-time" }
+        }
+      }
+    }
+  }
+}
