@@ -131,6 +131,20 @@ func (e *Engine) checkCompute(ctx context.Context, sc *catalog.Scenario, add fun
 	add("VM size", OK, "", "%s is available in %s", vm, loc)
 
 	need := sku.VCPUs * sc.Spec.Prerequisites.MinimumSystemNodes
+	if extra := sc.Spec.Prerequisites.AdditionalNodes; extra > 0 {
+		name := safety.SmallSize(vm)
+		small, err := e.Cloud.VMSku(ctx, loc, name)
+		if err != nil {
+			add("small VM size", Blocker, "", "%v", err)
+			return
+		}
+		if len(small.Restrictions) > 0 {
+			add("small VM size", Blocker, "request access through Azure support or enroll another approved region", "%s is restricted in %s: %s", name, loc, strings.Join(small.Restrictions, ", "))
+			return
+		}
+		add("small VM size", OK, "", "%s is available in %s", name, loc)
+		need += small.VCPUs * extra
+	}
 	family, total, err := e.Cloud.ComputeQuota(ctx, loc, sku.Family)
 	switch {
 	case err != nil:
@@ -145,7 +159,7 @@ func (e *Engine) checkCompute(ctx context.Context, sc *catalog.Scenario, add fun
 // vmSize picks the first size both the user and the scenario approve.
 func (e *Engine) vmSize(sc *catalog.Scenario) string {
 	for _, s := range sc.Spec.Prerequisites.ApprovedNodeSkus {
-		if slices.ContainsFunc(e.Config.Safety.AllowedVMSkus, func(a string) bool { return strings.EqualFold(a, s) }) {
+		if safety.SizeApproved(e.Config.Safety.AllowedVMSkus, s) {
 			return s
 		}
 	}

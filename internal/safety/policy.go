@@ -36,13 +36,16 @@ type LaunchRequest struct {
 	Expensive      bool
 }
 
+// ErrExpensive refuses a scenario only because of its price class.
+var ErrExpensive = fmt.Errorf("%w: this scenario uses an expensive profile; set safety.allowExpensiveProfiles to true in the configuration to allow it", ErrPolicy)
+
 // Check validates a launch before any Azure write.
 func (p Policy) Check(r LaunchRequest) error {
 	var errs []error
 	if !containsFold(p.AllowedRegions, r.Region) {
 		errs = append(errs, fmt.Errorf("%w: region %q is not in allowedRegions", ErrPolicy, r.Region))
 	}
-	if !containsFold(p.AllowedVMSkus, r.VMSku) {
+	if !SizeApproved(p.AllowedVMSkus, r.VMSku) {
 		errs = append(errs, fmt.Errorf("%w: VM size %q is not in allowedVmSkus", ErrPolicy, r.VMSku))
 	}
 	if !containsFold(r.ScenarioSkus, r.VMSku) {
@@ -52,8 +55,8 @@ func (p Policy) Check(r LaunchRequest) error {
 	if r.TTL < MinTTL || r.TTL > limit {
 		errs = append(errs, fmt.Errorf("%w: lifetime %s must be between %s and %s", ErrPolicy, r.TTL, MinTTL, limit))
 	}
-	if r.Expensive && !p.AllowExpensiveProfiles {
-		errs = append(errs, fmt.Errorf("%w: this scenario uses an expensive profile and allowExpensiveProfiles is off", ErrPolicy))
+	if len(errs) == 0 && r.Expensive && !p.AllowExpensiveProfiles {
+		return ErrExpensive // the only objection, so an estimate may still be shown
 	}
 	return errors.Join(errs...)
 }

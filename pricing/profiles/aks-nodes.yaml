@@ -1,0 +1,47 @@
+# Part: AKS nodes and internet egress. Every selector must resolve to
+# exactly one retail meter; `region` accepts "session" or a literal region.
+schemaVersion: 1
+id: aks-nodes
+version: 1
+expensive: false
+# Added to the TTL to cover deletion time after the deadline.
+marginMinutes: 60
+components:
+  - id: node-compute
+    title: AKS system nodes (Linux)
+    mandatory: true
+    meter:
+      region: session
+      serviceName: Virtual Machines
+      armSkuName: "${nodeVmSize}"
+      unitOfMeasure: 1 Hour
+      excludeProductNameContains: [Windows, Cloud Services]
+      excludeSkuNameContains: [Spot, Low Priority]
+    quantity: { per: hour, count: "${nodeCount}" }
+  - id: node-os-disk
+    title: Node OS disks (Premium SSD P6, 64 GiB)
+    mandatory: true
+    meter:
+      region: session
+      serviceName: Storage
+      productName: Premium SSD Managed Disks
+      skuName: P6 LRS
+      meterName: P6 LRS Disk
+      unitOfMeasure: 1/Month
+    quantity: { per: hour, count: "${nodeCount}" }
+  - id: internet-egress
+    title: Internet egress (free allowance ignored)
+    mandatory: false
+    meter:
+      region: session
+      serviceName: Bandwidth
+      productName: "Rtn Preference: MGN"
+      meterName: Standard Data Transfer Out
+      unitOfMeasure: 1 GB
+      tier: highest-price
+    quantity: { per: session, count: "${internetEgressGiB}" }
+excluded:
+  - AKS Free control plane (no charge)
+  - Paid plans that subscription policy may add, such as Microsoft Defender for Containers
+  - Log ingestion, support plans and marketplace charges
+  - The persistent expiry service, listed by `akslab bootstrap`

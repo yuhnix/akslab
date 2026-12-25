@@ -5,7 +5,8 @@
 - Linux or WSL2.
 - **A dedicated Azure subscription** with nothing else in it, pay-as-you-go or
   another type with at least 8 free vCPUs of the Dasv5 or Dasv6 family in your region.
-  With only Dasv6 quota, add `--vm-size Standard_D4as_v6` to `init`.
+  With only Dasv6 quota, add `--vm-size Standard_D4as_v6` to `init`. Every scenario
+  fits in 8 vCPUs.
 - On that subscription: **Owner**, or Contributor plus Role Based Access Control
   Administrator. Contributor alone is not enough, because AKSLab creates role
   assignments for the janitor and for your access to the lab cluster.
@@ -57,6 +58,12 @@ $ akslab check
 Your own `~/.kube/config` is not touched. `akslab hint` gives the next of three
 hints and `akslab solution` the answer. `akslab reset` starts over with a new
 deployment, at a new cost.
+
+`akslab list` shows the other scenarios. Two things to know beforehand:
+
+- AKS-004 needs the provider `Microsoft.KeyVault`: `az provider register -n Microsoft.KeyVault`.
+- AKS-009 and AKS-010 need `allowExpensiveProfiles: true` under `safety` in
+  `config.yaml`, and the Azure CLI extension `azure-firewall`.
 
 ## 5. Clean up
 

@@ -67,6 +67,19 @@ type Resource struct {
 	ResourceID  string `json:"resourceId"`
 	Name        string `json:"name"`
 	LoginServer string `json:"loginServer,omitempty"`
+	URI         string `json:"uri,omitempty"`
+	ClientID    string `json:"clientId,omitempty"`
+	PrincipalID string `json:"principalId,omitempty"`
+	PrivateIP   string `json:"privateIp,omitempty"`
+}
+
+// Resource returns a named resource.
+func (o Outputs) Resource(key string) (Resource, error) {
+	r, ok := o.Resources[key]
+	if !ok {
+		return r, fmt.Errorf("session has no resource %q", key)
+	}
+	return r, nil
 }
 
 // Session is the local record of one lab.

@@ -35,12 +35,30 @@ func TestBundledCatalog(t *testing.T) {
 
 // Learner-facing text must not give away the root cause.
 func TestNoSpoilers(t *testing.T) {
-	c, _ := Load(akslab.Assets)
+	spoilers := map[string][]string{
+		"aks-001": {"acrpull", "role assignment create", "attach-acr"},
+		"aks-002": {"waitforfirstconsumer", "managed-csi", "delete pvc"},
+		"aks-003": {"tolerations:", "--labels workload=apps"},
+		"aks-004": {"secrets user", "federated-credential update", "serviceaccount:akslab-app"},
+		"aks-005": {"subnet create", "nodepool add", "10.20.4.0"},
+		"aks-006": {"rbac writer", "role assignment create"},
+		"aks-007": {"minavailable: 1", "patch pdb"},
+		"aks-008": {"link vnet create"},
+		"aks-009": {"add-filter-collection", "target-fqdns"},
+		"aks-010": {"peering create", "route create", "link vnet create"},
+	}
+	c, err := Load(akslab.Assets)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, s := range c.List() {
+		if len(spoilers[s.Metadata.ID]) == 0 {
+			t.Errorf("%s has no list of spoilers", s.Metadata.ID)
+		}
 		challenge, _ := s.Challenge()
 		hints, _ := s.ReadFile(s.Spec.Documents.Hints)
 		public := strings.ToLower(challenge + s.Metadata.Summary + s.Spec.Infrastructure.Summary + string(hints))
-		for _, spoiler := range []string{"acrpull", "role assignment create", "attach-acr"} {
+		for _, spoiler := range spoilers[s.Metadata.ID] {
 			if strings.Contains(public, spoiler) {
 				t.Errorf("%s: %q appears before the solution", s.Metadata.ID, spoiler)
 			}
@@ -81,6 +99,8 @@ func TestInvalidScenariosAreRejected(t *testing.T) {
 		"unknown check type":  {"type: kubernetes.deploymentReady", "type: shell.command"},
 		"wrong params":        {"          registry: acr\n      - type: acr.importImage", "          registry: acr\n          image: inventory\n      - type: acr.importImage"},
 		"unsupported version": {"akslab.io/v1alpha1", "akslab.io/v9"},
+		"image without tag":   {"      tag: ", "      # tag: "},
+		"private workload":    {"  estimatedMinutes: 25", "  estimatedMinutes: 25\n  privateCluster: true"},
 		"foreign namespace":   {"namespace: akslab-app", "namespace: kube-system"},
 	} {
 		t.Run(name, func(t *testing.T) {

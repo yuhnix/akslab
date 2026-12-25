@@ -1,0 +1,11 @@
+# One AKS session in a hub-and-spoke network with a firewall and a data VM.
+schemaVersion: 1
+id: aks-hub-spoke
+include: [aks-nodes, aks-load-balancer, firewall-basic, lab-vm]
+version: 1
+expensive: true
+# Added to the TTL to cover deletion time after the deadline.
+marginMinutes: 90
+components: []
+excluded:
+  - Private DNS zones and queries, and traffic between peered networks (cents)

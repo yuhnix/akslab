@@ -1,5 +1,6 @@
-# Disposable AKS baseline: Free control plane, Entra-only access, Azure CNI
-# Overlay and no optional paid add-ons. Keep in step with
+# Disposable AKS baseline: Free control plane, Entra-only access and no optional
+# paid add-ons. The defaults of the optional variables give a public cluster with
+# Azure CNI Overlay in a network that AKS manages. Keep in step with
 # infra/bicep/modules/aks-base/main.bicep.
 
 terraform {
@@ -31,9 +32,15 @@ resource "azurerm_kubernetes_cluster" "this" {
   local_account_disabled            = true
   role_based_access_control_enabled = true
   oidc_issuer_enabled               = true
+  workload_identity_enabled         = var.workload_identity
   azure_policy_enabled              = false
   run_command_enabled               = false
   node_os_upgrade_channel           = "None"
+
+  # A private API server has no public DNS name either.
+  private_cluster_enabled             = var.private_cluster
+  private_cluster_public_fqdn_enabled = false
+  private_dns_zone_id                 = var.private_cluster ? "System" : null
 
   azure_active_directory_role_based_access_control {
     azure_rbac_enabled = true
@@ -50,24 +57,33 @@ resource "azurerm_kubernetes_cluster" "this" {
     os_disk_size_gb      = var.node_os_disk_size_gb
     type                 = "VirtualMachineScaleSets"
     tags                 = var.tags
+    max_pods             = var.max_pods
+    vnet_subnet_id       = var.subnet_id
+
+    only_critical_addons_enabled = var.critical_addons_only
 
     upgrade_settings {
-      max_surge = "10%"
+      max_surge                = "10%"
+      drain_timeout_in_minutes = var.drain_timeout_minutes
     }
   }
 
   identity {
-    type = "SystemAssigned"
+    type         = var.identity_id == null ? "SystemAssigned" : "UserAssigned"
+    identity_ids = var.identity_id == null ? null : [var.identity_id]
   }
 
   network_profile {
     network_plugin      = "azure"
-    network_plugin_mode = "overlay"
+    network_plugin_mode = var.network_plugin_mode
     load_balancer_sku   = "standard"
-    outbound_type       = "loadBalancer"
+    outbound_type       = var.outbound_type
 
-    load_balancer_profile {
-      managed_outbound_ip_count = 1
+    dynamic "load_balancer_profile" {
+      for_each = var.outbound_type == "loadBalancer" ? [1] : []
+      content {
+        managed_outbound_ip_count = 1
+      }
     }
   }
 
@@ -76,7 +92,7 @@ resource "azurerm_kubernetes_cluster" "this" {
   }
 
   dynamic "api_server_access_profile" {
-    for_each = length(var.authorized_ip_ranges) > 0 ? [1] : []
+    for_each = length(var.authorized_ip_ranges) > 0 && !var.private_cluster ? [1] : []
     content {
       authorized_ip_ranges = var.authorized_ip_ranges
     }

@@ -47,7 +47,7 @@ type Cloud interface {
 	MissingActions(ctx context.Context, actions []string) ([]string, error)
 	VMSku(ctx context.Context, location, name string) (*azure.SkuInfo, error)
 	ComputeQuota(ctx context.Context, location, family string) (familyQuota, total azure.Quota, err error)
-	DefaultKubernetesVersion(ctx context.Context, location string) (string, error)
+	KubernetesVersion(ctx context.Context, location string, previousMinor bool) (string, error)
 	DefenderForContainers(ctx context.Context) (bool, error)
 
 	GetResourceGroup(ctx context.Context, name string) (*azure.ResourceGroup, error)
@@ -65,6 +65,7 @@ type Cloud interface {
 	RunRunbook(ctx context.Context, accountID, jobName string, params map[string]string) (string, error)
 	RemoveSubscriptionRole(ctx context.Context, roleID, principalID string) error
 	RemoveBudget(ctx context.Context, name string) error
+	PurgeVault(ctx context.Context, location, name, groupID string) error
 }
 
 // Engine wires the components together.

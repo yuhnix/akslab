@@ -1,0 +1,104 @@
+apiVersion: akslab.io/v1alpha1
+kind: Scenario
+metadata:
+  id: aks-010
+  version: 0.1.0
+  title: Hub-Spoke Platform
+  category: networking
+  difficulty: advanced
+  mode: build
+  status: experimental
+  summary: >-
+    Connect a cluster to a data service in another network through a central hub:
+    peering, routing, name resolution and one controlled opening in the firewall.
+spec:
+  estimatedMinutes: 90
+  backends: [terraform, bicep]
+  prerequisites:
+    providers:
+      - Microsoft.ContainerService
+      - Microsoft.Compute
+      - Microsoft.Network
+      - Microsoft.ManagedIdentity
+      - Microsoft.Storage
+    minimumSystemNodes: 1
+    additionalNodes: 1
+    nodeOsDiskSizeGb: 64
+    approvedNodeSkus: [Standard_D4as_v5, Standard_D4as_v6]
+  infrastructure:
+    terraform: terraform
+    bicep: bicep/main.bicep
+    summary: AKS (Free tier, one system node), hub network with Azure Firewall Basic, and a data network with a small VM
+  limits:
+    defaultTtlMinutes: 180
+    maximumTtlMinutes: 240
+    costClass: enterprise
+  pricing:
+    profile: aks-hub-spoke
+    assumptions:
+      internetEgressGiB: 1
+      loadBalancerDataGiB: 1
+      firewallDataGiB: 1
+  workload:
+    namespace: akslab-app
+    deployment: order-portal
+    serviceAccount: order-portal
+    replicas: 1
+  images:
+    # Azure Linux base image with a shell and curl; runs without root.
+    - name: app
+      source: mcr.microsoft.com/azurelinux/base/core@sha256:3d80808f5246bec33b0ba1c13c11ae5639fb322520b4781a8ca8e061e3817cf9
+  setup:
+    operations:
+      - type: kubernetes.apply
+        params:
+          manifest: manifests/app.yaml
+      - type: expectInitialState
+        params:
+          condition: podEvent
+          reason: Unhealthy
+          pattern: 'cannot reach the order data: curl exit 6\b'
+          timeoutSeconds: 600
+  validation:
+    checks:
+      - id: application-ready
+        title: Application ready
+        type: kubernetes.workloadReady
+        points: 30
+        required: true
+        params:
+          image: app
+          timeoutSeconds: 90
+      - id: transit
+        title: Connected through the hub
+        type: azure.network.transit
+        points: 30
+        required: true
+        params:
+          hub: hubVnet
+          vnet: dataVnet
+          subnet: dataSubnet
+          vm: dataVm
+          firewall: firewall
+      - id: narrow-rule
+        title: Narrow firewall rule
+        type: azure.firewall.networkRule
+        points: 25
+        required: true
+        params:
+          firewallPolicy: firewallPolicy
+          subnet: subnet
+          vm: dataVm
+          port: 8080
+      - id: dns-linked
+        title: Private DNS answers in the cluster network
+        type: azure.dns.linked
+        points: 15
+        required: true
+        params:
+          vnet: vnet
+          zone: dnsZone
+  documents:
+    challenge: challenge.md
+    hints: hints.md
+    solution: solution.md

@@ -4,8 +4,10 @@ package fault
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
+	"regexp"
 	"time"
 
 	k8s "k8s.io/client-go/kubernetes"
@@ -13,6 +15,7 @@ import (
 	"github.com/yuhnix/akslab/internal/azure"
 	"github.com/yuhnix/akslab/internal/catalog"
 	"github.com/yuhnix/akslab/internal/kubernetes"
+	"github.com/yuhnix/akslab/internal/manifest"
 	"github.com/yuhnix/akslab/internal/session"
 )
 
@@ -25,6 +28,9 @@ type Azure interface {
 	EffectiveGrants(ctx context.Context, scope, principalID string) (grants []azure.Grant, complete bool, err error)
 	ImportImage(ctx context.Context, registryID, source, repository, tag string) error
 	VerifyImage(ctx context.Context, loginServer, repository, digest string) error
+	PutVaultSecret(ctx context.Context, vaultID, name, value string) error
+	azure.Reader
+	azure.ScriptRunner
 }
 
 // Target is the verified session being set up.
@@ -32,7 +38,8 @@ type Target struct {
 	Scenario *catalog.Scenario
 	Outputs  session.Outputs
 	Azure    Azure
-	Kube     k8s.Interface
+	Kube     k8s.Interface // nil for a private cluster
+	Location string
 	Report   func(string)
 }
 
@@ -42,6 +49,7 @@ type operation func(ctx context.Context, t Target, p catalog.Params) error
 var operations = map[string]operation{
 	"acr.assertNoPullGrant": assertNoPullGrant,
 	"acr.importImage":       importImage,
+	"keyvault.putSecret":    putSecret,
 	"kubernetes.apply":      apply,
 	"expectInitialState":    expectInitialState,
 }
@@ -60,17 +68,9 @@ func Run(ctx context.Context, t Target) error {
 	return nil
 }
 
-func (t Target) registry(name string) (session.Resource, error) {
-	r, ok := t.Outputs.Resources[name]
-	if !ok {
-		return r, fmt.Errorf("session has no resource %q", name)
-	}
-	return r, nil
-}
-
 // assertNoPullGrant detects inherited permissions that would hide the fault.
 func assertNoPullGrant(ctx context.Context, t Target, p catalog.Params) error {
-	reg, err := t.registry(p.Registry)
+	reg, err := t.Outputs.Resource(p.Registry)
 	if err != nil {
 		return err
 	}
@@ -87,7 +87,7 @@ func assertNoPullGrant(ctx context.Context, t Target, p catalog.Params) error {
 }
 
 func importImage(ctx context.Context, t Target, p catalog.Params) error {
-	reg, err := t.registry(p.Registry)
+	reg, err := t.Outputs.Resource(p.Registry)
 	if err != nil {
 		return err
 	}
@@ -102,58 +102,165 @@ func importImage(ctx context.Context, t Target, p catalog.Params) error {
 	return t.Azure.VerifyImage(ctx, reg.LoginServer, img.Repository, img.Digest())
 }
 
+// putSecret stores a random value. It exists only in the vault: nothing prints,
+// logs or remembers it.
+func putSecret(ctx context.Context, t Target, p catalog.Params) error {
+	vault, err := t.Outputs.Resource(p.Vault)
+	if err != nil {
+		return err
+	}
+	t.Report("Storing a synthetic secret in the key vault")
+	return t.Azure.PutVaultSecret(ctx, vault.ResourceID, p.Secret, rand.Text())
+}
+
 func apply(ctx context.Context, t Target, p catalog.Params) error {
-	reg, err := t.registry(p.Registry)
-	if err != nil {
-		return err
-	}
-	raw, err := t.Scenario.ReadFile(p.Manifest)
-	if err != nil {
-		return err
-	}
-	values := map[string]string{}
-	for _, img := range t.Scenario.Spec.Images {
-		values["image."+img.Name] = img.PrivateRef(reg.LoginServer)
-	}
-	// Comments may mention placeholders; only the YAML content is rendered.
-	manifest, err := kubernetes.Render(stripComments(raw), values)
+	raw, err := manifest.Render(t.Scenario, t.Outputs, t.Location, p.Manifest, p.Registry)
 	if err != nil {
 		return err
 	}
 	t.Report("Deploying the workload")
-	return kubernetes.Apply(ctx, t.Kube, manifest, t.Scenario.Spec.Workload.Namespace)
+	return kubernetes.Apply(ctx, t.Kube, raw, t.Scenario.Spec.Workload.Namespace)
 }
 
-// expectInitialState waits until the Pods show the intended failure for the
-// intended reason.
+// observation is one look at the environment. A condition is settled when the
+// intended state was seen, or fails when it can no longer appear.
+type observation func(ctx context.Context, t Target, p catalog.Params) (settled bool, last string, err error)
+
+var conditions = map[string]observation{
+	"registryAuthenticationFailure": registryAuthenticationFailure,
+	"podEvent":                      podEvent,
+	"disruptionBlocked":             disruptionBlocked,
+	"subnetExhausted":               subnetExhausted,
+	"managementPathBroken":          managementPathBroken,
+}
+
+// expectInitialState waits until the environment shows the intended starting state
+// for the intended reason.
 func expectInitialState(ctx context.Context, t Target, p catalog.Params) error {
-	if p.Condition != "registryAuthenticationFailure" {
+	observe, ok := conditions[p.Condition]
+	if !ok {
 		return fmt.Errorf("unknown initial condition %q", p.Condition)
 	}
 	t.Report("Verifying the starting state")
-	w := t.Scenario.Spec.Workload
-	ctx, cancel := context.WithTimeout(ctx, p.Timeout())
+	wait, cancel := context.WithTimeout(ctx, p.Timeout())
 	defer cancel()
-	last := "no Pod reported a result"
+	last := "nothing was observed"
 	for {
-		status, message, err := kubernetes.PullFailure(ctx, t.Kube, w.Namespace, w.Deployment)
+		settled, seen, err := observe(wait, t, p)
 		switch {
-		case err != nil && ctx.Err() == nil:
+		case err != nil && wait.Err() == nil:
 			return err
-		case status == kubernetes.PullUnauthorized:
+		case err == nil && settled:
 			return nil
-		case status == kubernetes.PullMissing:
-			return fmt.Errorf("%w: the image is missing: %s", ErrNotDemonstrated, message)
-		case status == kubernetes.PullOther:
-			last = message
-		}
-		if st, err := kubernetes.InspectDeployment(ctx, t.Kube, w.Namespace, w.Deployment); err == nil && st.Ready > 0 {
-			return fmt.Errorf("%w: the workload started successfully", ErrNotDemonstrated)
+		case seen != "":
+			last = seen
 		}
 		select {
-		case <-ctx.Done():
+		case <-wait.Done():
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			return fmt.Errorf("%w within %s: %s", ErrNotDemonstrated, p.Timeout(), last)
 		case <-time.After(kubernetes.PollInterval):
 		}
 	}
+}
+
+func (t Target) deployment(ctx context.Context) (*kubernetes.DeploymentState, error) {
+	w := t.Scenario.Spec.Workload
+	return kubernetes.InspectDeployment(ctx, t.Kube, w.Namespace, w.Deployment)
+}
+
+// registryAuthenticationFailure: no Pod runs because the registry refuses the pull.
+func registryAuthenticationFailure(ctx context.Context, t Target, _ catalog.Params) (bool, string, error) {
+	w := t.Scenario.Spec.Workload
+	status, message, err := kubernetes.PullFailure(ctx, t.Kube, w.Namespace, w.Deployment)
+	switch {
+	case err != nil:
+		return false, "", err
+	case status == kubernetes.PullUnauthorized:
+		return true, "", nil
+	case status == kubernetes.PullMissing:
+		return false, "", fmt.Errorf("%w: the image is missing: %s", ErrNotDemonstrated, message)
+	}
+	st, err := t.deployment(ctx)
+	if err == nil && st.Ready > 0 {
+		err = fmt.Errorf("%w: the workload started successfully", ErrNotDemonstrated)
+	}
+	return false, message, err
+}
+
+// podEvent: the workload is incomplete and its Pods give the expected reason.
+func podEvent(ctx context.Context, t Target, p catalog.Params) (bool, string, error) {
+	st, err := t.deployment(ctx)
+	if err != nil {
+		return false, "", err
+	}
+	if st.Current && st.Ready >= st.Replicas {
+		return false, "", fmt.Errorf("%w: the workload is ready", ErrNotDemonstrated)
+	}
+	w := t.Scenario.Spec.Workload
+	match, last, err := kubernetes.PodEvent(ctx, t.Kube, w.Namespace, w.Deployment, p.Reason, regexp.MustCompile(p.Pattern))
+	return match != "", last, err
+}
+
+// disruptionBlocked: the workload is healthy, yet no Pod may be evicted.
+func disruptionBlocked(ctx context.Context, t Target, _ catalog.Params) (bool, string, error) {
+	st, err := t.deployment(ctx)
+	if err != nil {
+		return false, "", err
+	}
+	if st.Ready < st.Replicas {
+		return false, fmt.Sprintf("%d of %d replicas ready", st.Ready, st.Replicas), nil
+	}
+	w := t.Scenario.Spec.Workload
+	budgets, err := kubernetes.Budgets(ctx, t.Kube, w.Namespace, w.Deployment)
+	if err != nil {
+		return false, "", err
+	}
+	for _, b := range budgets {
+		if b.Status.ObservedGeneration >= b.Generation && b.Status.CurrentHealthy >= st.Replicas && b.Status.DisruptionsAllowed == 0 {
+			return true, "", nil
+		}
+	}
+	return false, "no disruption budget blocks the workload", nil
+}
+
+// subnetExhausted: Pods do not fit, and no node pool can grow in its subnet.
+func subnetExhausted(ctx context.Context, t Target, p catalog.Params) (bool, string, error) {
+	cluster, err := azure.ReadCluster(ctx, t.Azure, t.Outputs.AKS.ResourceID)
+	if err != nil {
+		return false, "", err
+	}
+	room, err := azure.SubnetRoom(ctx, t.Azure, cluster)
+	if err != nil {
+		return false, "", err
+	}
+	for pool, r := range room {
+		if r.Fits() {
+			return false, "", fmt.Errorf("%w: the subnet of node pool %s still has room", ErrNotDemonstrated, pool)
+		}
+	}
+	p.Reason, p.Pattern = "FailedScheduling", "Too many pods"
+	return podEvent(ctx, t, p)
+}
+
+// managementPathBroken: the management VM cannot resolve the private API server.
+func managementPathBroken(ctx context.Context, t Target, p catalog.Params) (bool, string, error) {
+	vm, err := t.Outputs.Resource(p.VM)
+	if err != nil {
+		return false, "", err
+	}
+	cluster, err := azure.ReadCluster(ctx, t.Azure, t.Outputs.AKS.ResourceID)
+	if err != nil {
+		return false, "", err
+	}
+	probe, err := azure.ProbeAPI(ctx, t.Azure, vm.ResourceID, cluster.APIHost())
+	if err != nil {
+		return false, "", err
+	}
+	if probe.Address == "" {
+		return true, "", nil
+	}
+	return false, "", fmt.Errorf("%w: the management VM already resolves the API server", ErrNotDemonstrated)
 }

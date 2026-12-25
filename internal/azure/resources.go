@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -218,8 +219,9 @@ func (c *Client) ComputeQuota(ctx context.Context, location, family string) (fam
 	return familyQuota, total, nil
 }
 
-// DefaultKubernetesVersion returns the region's default supported minor version.
-func (c *Client) DefaultKubernetesVersion(ctx context.Context, location string) (string, error) {
+// KubernetesVersion returns the region's default supported minor version, or the
+// newest regularly supported minor below it.
+func (c *Client) KubernetesVersion(ctx context.Context, location string, previousMinor bool) (string, error) {
 	var body struct {
 		Values []struct {
 			Version      string `json:"version"`
@@ -233,12 +235,34 @@ func (c *Client) DefaultKubernetesVersion(ctx context.Context, location string) 
 	if err := c.Do(ctx, http.MethodGet, c.SubscriptionScope()+"/providers/Microsoft.ContainerService/locations/"+location+"/kubernetesVersions", apiAKS, nil, nil, &body); err != nil {
 		return "", err
 	}
+	def := ""
 	for _, v := range body.Values {
 		if v.IsDefault && !v.IsPreview {
+			def = v.Version
+		}
+	}
+	if def == "" {
+		return "", fmt.Errorf("no default Kubernetes version in %s", location)
+	}
+	if !previousMinor {
+		return def, nil
+	}
+	for _, v := range body.Values {
+		if Minor(v.Version) == Minor(def)-1 && !v.IsPreview && slices.Contains(v.Capabilities.SupportPlan, "KubernetesOfficial") {
 			return v.Version, nil
 		}
 	}
-	return "", fmt.Errorf("no default Kubernetes version in %s", location)
+	return "", fmt.Errorf("%s has no supported Kubernetes version below %s", location, def)
+}
+
+// Minor returns the minor number of a Kubernetes version such as 1.36 or 1.36.4,
+// or -1.
+func Minor(version string) int {
+	var major, minor int
+	if n, _ := fmt.Sscanf(version, "%d.%d", &major, &minor); n != 2 || major != 1 {
+		return -1
+	}
+	return minor
 }
 
 // DefenderForContainers reports whether a paid subscription-wide plan would also
@@ -253,16 +277,52 @@ func (c *Client) DefenderForContainers(ctx context.Context) (bool, error) {
 	return strings.EqualFold(p.Properties.PricingTier, "Standard"), err
 }
 
+// AgentPool is the inspected state of a node pool.
+type AgentPool struct {
+	Name              string            `json:"name"`
+	Mode              string            `json:"mode"`
+	Count             int               `json:"count"`
+	VMSize            string            `json:"vmSize"`
+	MaxPods           int               `json:"maxPods"`
+	SubnetID          string            `json:"vnetSubnetID"`
+	PodSubnetID       string            `json:"podSubnetID"`
+	Taints            []string          `json:"nodeTaints"`
+	Labels            map[string]string `json:"nodeLabels"`
+	AutoScaling       bool              `json:"enableAutoScaling"`
+	MinCount          int               `json:"minCount"`
+	MaxCount          int               `json:"maxCount"`
+	Version           string            `json:"currentOrchestratorVersion"`
+	ProvisioningState string            `json:"provisioningState"`
+}
+
 // Cluster is the inspected state of an AKS cluster.
 type Cluster struct {
 	ID         string `json:"id"`
 	Name       string `json:"name"`
 	Properties struct {
 		ProvisioningState string `json:"provisioningState"`
+		Version           string `json:"currentKubernetesVersion"`
 		FQDN              string `json:"fqdn"`
+		PrivateFQDN       string `json:"privateFQDN"`
 		NodeResourceGroup string `json:"nodeResourceGroup"`
 		DisableLocal      bool   `json:"disableLocalAccounts"`
-		IdentityProfile   map[string]struct {
+		AAD               struct {
+			AzureRBAC bool `json:"enableAzureRBAC"`
+		} `json:"aadProfile"`
+		OIDC struct {
+			IssuerURL string `json:"issuerURL"`
+		} `json:"oidcIssuerProfile"`
+		API struct {
+			Private            bool  `json:"enablePrivateCluster"`
+			PublicFQDN         *bool `json:"enablePrivateClusterPublicFQDN"`
+			RunCommandDisabled bool  `json:"disableRunCommand"`
+		} `json:"apiServerAccessProfile"`
+		Network struct {
+			PluginMode   string `json:"networkPluginMode"`
+			OutboundType string `json:"outboundType"`
+		} `json:"networkProfile"`
+		AgentPools      []AgentPool `json:"agentPoolProfiles"`
+		IdentityProfile map[string]struct {
 			ObjectID string `json:"objectId"`
 			ClientID string `json:"clientId"`
 		} `json:"identityProfile"`
@@ -274,6 +334,14 @@ type Cluster struct {
 			} `json:"defender"`
 		} `json:"securityProfile"`
 	} `json:"properties"`
+}
+
+// APIHost is the name clients use to reach the Kubernetes API.
+func (k *Cluster) APIHost() string {
+	if k.Properties.API.Private && k.Properties.PrivateFQDN != "" {
+		return k.Properties.PrivateFQDN
+	}
+	return k.Properties.FQDN
 }
 
 // GetCluster reads an AKS cluster.

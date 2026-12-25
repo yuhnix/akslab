@@ -1,0 +1,94 @@
+# Placeholders are filled in by the engine from verified session outputs, see
+# docs/scenario-authoring.md. The application writes its own state to a file that
+# the readiness probe prints, so `kubectl describe pod` shows what is wrong.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: akslab-app
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: reports
+  namespace: akslab-app
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: reports
+  namespace: akslab-app
+  labels:
+    app.kubernetes.io/name: reports
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: reports
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: reports
+    spec:
+      serviceAccountName: reports
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654
+        runAsGroup: 1654
+        fsGroup: 1654
+        seccompProfile:
+          type: RuntimeDefault
+      nodeSelector:
+        workload: apps
+      # One replica per node, so a node failure never stops all reports.
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: reports
+      containers:
+        - name: app
+          image: ${image.app}
+          command: [/bin/sh, -c]
+          args:
+            - |
+              say() {
+                echo "$1" >/run/app/status.new
+                mv /run/app/status.new /run/app/status
+                echo "$1"
+              }
+              while true; do
+                say "ok: reports are being generated"
+                sleep 10
+              done
+          readinessProbe:
+            exec:
+              command: [/bin/sh, -c, "cat /run/app/status; grep -q '^ok' /run/app/status"]
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 2
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 200m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: run
+              mountPath: /run/app
+      volumes:
+        - name: run
+          emptyDir: {}

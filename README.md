@@ -7,12 +7,13 @@ removes everything.
 
 > [!WARNING]
 > **Pre-release.** Everything that can be tested without Azure is tested. No
-> scenario has been accepted on live Azure yet, so AKS-001 is marked `experimental`
-> and there is no release. See [what is verified](#what-is-verified).
+> scenario has been accepted on live Azure yet, so all are marked `experimental` and
+> there is no release. AKS-002 to AKS-010 have never been deployed at all. See
+> [what is verified](#what-is-verified).
 
 > [!IMPORTANT]
-> Labs cost money while they exist: about EUR 2 for a two-hour session in West
-> Europe, by estimate. Use a subscription that contains nothing else.
+> Labs cost money while they exist: by estimate EUR 1 to 4 for a session in West
+> Europe. Use a subscription that contains nothing else.
 
 ## Workflow
 
@@ -28,9 +29,23 @@ $ akslab check
 $ akslab destroy
 ```
 
-| ID | Scenario | Level | Status |
-|---|---|---|---|
-| AKS-001 | The Forbidden Registry | beginner | experimental |
+| ID | Scenario | Topic | Kind | Level | Estimate |
+|---|---|---|---|---|---|
+| AKS-001 | The Forbidden Registry | identity | incident | beginner | EUR 2.10 |
+| AKS-002 | Stuck Disk | storage | incident | beginner | EUR 1.00 |
+| AKS-003 | Wrong Pool | scheduling | build | beginner | EUR 1.90 |
+| AKS-004 | Secrets Without Secrets | identity | incident | intermediate | EUR 1.00 |
+| AKS-005 | Address Space Pressure | networking | day-2 | intermediate | EUR 1.90 |
+| AKS-006 | Who Can Deploy? | identity | build | intermediate | EUR 1.00 |
+| AKS-007 | The Blocked Upgrade | operations | day-2 | intermediate | EUR 2.00 |
+| AKS-008 | Private and Unreachable | networking | incident | advanced | EUR 1.40 |
+| AKS-009 | No Way Out | networking | incident | advanced | EUR 2.90 |
+| AKS-010 | Hub-Spoke Platform | networking | build | advanced | EUR 4.10 |
+
+Estimates are for a lifetime of two hours, or three for AKS-007 and AKS-010
+(`--ttl 3h`), in West Europe on 25 December 2026, including 21% tax and a cleanup margin. AKS-009 and
+AKS-010 contain a firewall and are refused until you
+[allow expensive profiles](docs/cost-and-safety.md#limits).
 
 ## Safety in short
 
@@ -58,9 +73,10 @@ Then follow [getting started](docs/getting-started.md).
 
 | | Offline | Live Azure |
 |---|---|---|
-| CLI, session states, cost math, ownership checks | tested | start and destroy, once per backend |
-| Terraform and Bicep: valid, same inputs, same key settings | tested | each deployed once (2026-12-25) |
-| Fault, validation, forbidden workarounds | simulated | fault and pre-repair score (15/100) shown; repair and workarounds **not yet** |
+| CLI, session states, cost math, ownership checks | tested | start and destroy, once per backend, with AKS-001 |
+| Terraform and Bicep: valid, same inputs, same key settings | tested | AKS-001 deployed once per backend (2026-12-25); the others **not yet** |
+| AKS-001: fault, validation, forbidden workarounds | simulated | fault and pre-repair score (15/100) shown; repair and workarounds **not yet** |
+| AKS-002 to AKS-010: the same | simulated | **not yet** |
 | Expiry service: script against simulated Azure, registry against Azurite | tested | installed and sweeping; removal of an expired lab **not yet** |
 | Real cost compared with the estimate | – | **not yet** |
 

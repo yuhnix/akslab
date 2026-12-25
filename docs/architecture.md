@@ -8,7 +8,7 @@
  │   ├─ pricing  (retail API)    │   Table     │   Table: session registry + heartbeat│
  │   ├─ registry ────────────────│────────────▶│                                      │
  │   ├─ providers: terraform|bicep             │ rg-akslab-<id>          (disposable) │
- │   ├─ fault, validation        │────────────▶│   AKS, container registry            │
+ │   ├─ fault, validation        │────────────▶│   AKS and what the scenario needs    │
  │   └─ kubernetes               │   kube API  │ rg-akslab-<id>-nodes  (owned by AKS) │
  └───────────────────────────────┘             └──────────────────────────────────────┘
 ```
@@ -22,7 +22,7 @@
 | `registry` | cloud-side session records with optimistic concurrency |
 | `providers` | one interface, two backends; inspects every plan before applying it |
 | `azure` | small ARM client that refuses paths outside the enrolled subscription |
-| `kubernetes` | endpoint verification, restricted manifests, pull probe |
+| `kubernetes`, `manifest` | endpoint verification, restricted manifests with a few placeholders, observations |
 | `fault`, `validation` | allow-listed operations and check types used by scenarios |
 | `catalog`, `schema`, `pricing`, `config`, `execx` | content, contracts, estimates, settings, external tools |
 
@@ -38,8 +38,9 @@ The order is the safety design:
 5. Plan with the chosen backend. The plan is refused if it deletes, replaces or
    touches anything outside the session group. Apply exactly that plan.
 6. Verify the outputs against Azure and authorize the janitor on the node group.
-7. Import the image, deploy the application, and prove that it is broken for the
-   intended reason. Otherwise the session is removed.
+7. Run the scenario's setup, such as importing an image, storing a random secret in a
+   vault or deploying the application, and prove that the starting state exists for
+   the intended reason. Otherwise the session is removed.
 
 A failure or Ctrl-C after step 3 starts cleanup with its own time limit.
 
@@ -51,6 +52,16 @@ and, for the node group, `managedBy` pointing to a cluster in the session group.
 janitor additionally needs its role on that specific group.
 
 `DESTROYED` is written only after Azure answers 404 for both groups.
+
+A key vault stays recoverable for seven days after its group is gone. `destroy` and
+`cleanup` purge it, but only if its former ID lies in the session group. The janitor
+does not: its role covers the session group alone. The vault then disappears by itself.
+
+## Scenarios without a reachable cluster
+
+A private cluster has no address that the workstation can reach. For such a scenario
+the engine never connects to Kubernetes. Setup and checks read Azure, and look from
+inside with a fixed probe script on a session VM (Azure Run Command).
 
 ## Contract between the backends
 

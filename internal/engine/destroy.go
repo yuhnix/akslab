@@ -52,6 +52,7 @@ func (e *Engine) destroyLocked(ctx context.Context, s *session.Session, wait tim
 		_ = e.updateRegistry(context.WithoutCancel(ctx), s.ID, func(r *registry.Record) { r.Phase, r.LastError = registry.CleanupPending, reason })
 		return errors.Join(err, e.move(s, session.CleanupPending, reason))
 	}
+	e.purgeVault(ctx, s.Identity(), s.ScenarioID, s.Location)
 	if err := e.updateRegistry(ctx, s.ID, func(r *registry.Record) { r.Phase, r.LastError = registry.Destroyed, "" }); err != nil && !errors.Is(err, registry.ErrNotFound) {
 		e.step(s, "The cloud registry could not be updated; the next sweep will do it: %v", err)
 	}
@@ -71,6 +72,19 @@ func (e *Engine) finish(s *session.Session, reason string) error {
 		return err
 	}
 	return errors.Join(os.RemoveAll(filepath.Join(dir, "terraform")), os.RemoveAll(filepath.Join(dir, "bicep")), os.RemoveAll(e.Store.KubeconfigPath(s.ID)))
+}
+
+// purgeVault removes the soft-deleted key vault that Azure keeps after its group is
+// gone. It is free and holds a synthetic secret, so a failure is only reported.
+func (e *Engine) purgeVault(ctx context.Context, id safety.Identity, scenarioID, location string) {
+	sc, err := e.Catalog.Get(scenarioID)
+	if err != nil || !sc.Uses("Microsoft.KeyVault") {
+		return
+	}
+	name := safety.VaultName(id.SessionID)
+	if err := e.Cloud.PurgeVault(ctx, location, name, safety.ResourceGroupID(id.SubscriptionID, id.ResourceGroupName)); err != nil {
+		e.say("The deleted key vault %s could not be purged; Azure removes it within 7 days at no cost: %v", name, err)
+	}
 }
 
 func (e *Engine) nativeDestroy(ctx context.Context, s *session.Session) error {
@@ -253,6 +267,9 @@ func (e *Engine) removeRegistered(ctx context.Context, r *registry.Record, wait 
 		if errors.Is(err, safety.ErrOwnership) {
 			phase = registry.Conflict
 		}
+	}
+	if err == nil {
+		e.purgeVault(ctx, r.Identity, r.ScenarioID, r.Location)
 	}
 	return errors.Join(err, e.updateRegistry(context.WithoutCancel(ctx), r.SessionID, func(r *registry.Record) { r.Phase, r.LastError = phase, reason }))
 }

@@ -1,0 +1,10 @@
+# One AKS session whose outbound traffic crosses Azure Firewall.
+schemaVersion: 1
+id: aks-firewall
+include: [aks-nodes, firewall-basic]
+version: 1
+expensive: true
+# Added to the TTL to cover deletion time after the deadline.
+marginMinutes: 90
+components: []
+excluded: []

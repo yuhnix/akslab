@@ -1,0 +1,34 @@
+# One AKS session in which extra small nodes run: pools that you add, or surge
+# nodes. Counted for the whole session, which is the most they can cost.
+schemaVersion: 1
+id: aks-extra-nodes
+include: [aks-nodes, aks-load-balancer]
+version: 1
+expensive: false
+# Added to the TTL to cover deletion time after the deadline.
+marginMinutes: 60
+components:
+  - id: extra-node-compute
+    title: Extra small nodes (Linux)
+    mandatory: true
+    meter:
+      region: session
+      serviceName: Virtual Machines
+      armSkuName: "${smallVmSize}"
+      unitOfMeasure: 1 Hour
+      excludeProductNameContains: [Windows, Cloud Services]
+      excludeSkuNameContains: [Spot, Low Priority]
+    quantity: { per: hour, count: "${smallNodeCount}" }
+  - id: extra-node-os-disk
+    title: Extra node OS disks (Premium SSD P10, 128 GiB)
+    mandatory: true
+    meter:
+      region: session
+      serviceName: Storage
+      productName: Premium SSD Managed Disks
+      skuName: P10 LRS
+      meterName: P10 LRS Disk
+      unitOfMeasure: 1/Month
+    quantity: { per: hour, count: "${smallNodeCount}" }
+excluded:
+  - More or larger nodes than the exercise asks for

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -194,5 +195,47 @@ func TestInitRefusesToOverwrite(t *testing.T) {
 	}
 	if after, _ := os.ReadFile(h.config); !bytes.Equal(before, after) {
 		t.Fatal("configuration changed")
+	}
+}
+
+func TestVariableNames(t *testing.T) {
+	for key, want := range map[string]string{"acr": "REGISTRY", "vault": "VAULT", "managementVm": "MANAGEMENT_VM", "hubVnet": "HUB_VNET", "firewallPolicy": "FIREWALL_POLICY", "dnsZone": "DNS_ZONE"} {
+		if got := variableName(key); got != want {
+			t.Errorf("%s: %s, want %s", key, got, want)
+		}
+	}
+}
+
+// Every variable that a ticket or solution uses must come from `akslab context` or
+// from the text itself.
+func TestDocumentedVariablesExist(t *testing.T) {
+	cat, err := catalog.Load(akslab.Assets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	use, set := regexp.MustCompile(`\$\{?([A-Z][A-Z_]+)`), regexp.MustCompile(`(?m)\b([A-Z][A-Z_]+)=`)
+	output := regexp.MustCompile(`(?m)^      ([a-zA-Z]+) = \{`)
+	for _, sc := range cat.List() {
+		known := map[string]bool{"KUBECONFIG": true, "SUBSCRIPTION_ID": true, "RESOURCE_GROUP": true, "NODE_RESOURCE_GROUP": true, "CLUSTER": true, "LOCATION": true,
+			"NAMESPACE": sc.Spec.Workload.Namespace != "", "SMALL_NODE_SIZE": sc.Spec.Prerequisites.AdditionalNodes > 0}
+		tf, err := sc.ReadFile("terraform/outputs.tf")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range output.FindAllStringSubmatch(string(tf), -1) {
+			known[variableName(m[1])] = true
+		}
+		challenge, _ := sc.Challenge()
+		solution, _ := sc.Solution()
+		for _, text := range []string{challenge, solution} {
+			for _, m := range set.FindAllStringSubmatch(text, -1) {
+				known[m[1]] = true
+			}
+			for _, m := range use.FindAllStringSubmatch(text, -1) {
+				if !known[m[1]] {
+					t.Errorf("%s uses $%s, which is not set", sc.Metadata.ID, m[1])
+				}
+			}
+		}
 	}
 }

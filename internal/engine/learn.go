@@ -55,7 +55,7 @@ func (e *Engine) Check(ctx context.Context, s *session.Session) (*validation.Rep
 	if err := e.move(s, session.Checking, ""); err != nil {
 		return nil, err
 	}
-	rep := validation.Run(ctx, validation.Target{Scenario: sc, Outputs: *s.Outputs, Azure: e.Cloud, Kube: kube})
+	rep := validation.Run(ctx, validation.Target{Scenario: sc, Outputs: *s.Outputs, Azure: e.Cloud, Kube: kube, Location: s.Location, KubernetesVersion: s.KubernetesVersion})
 	next := session.Ready
 	if rep.Complete {
 		next = session.Completed

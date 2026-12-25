@@ -4,7 +4,12 @@
 
 `akslab estimate aks-001 --ttl 2h` reads current retail prices and lists each
 component. On 25 December 2026 it gave about EUR 2.05 for West Europe, including 21%
-tax and one hour of cleanup margin. Two D4as v5 nodes are nearly all of it.
+tax and one hour of cleanup margin. Two D4as v5 nodes are nearly all of it. The
+[scenario list](../README.md#workflow) shows the others.
+
+Some scenarios let you add nodes. The estimate assumes that they run for the whole
+session, in the 2-vCPU size that `akslab context` shows as `SMALL_NODE_SIZE`. Larger
+or more nodes than the scenario asks for are not in it.
 
 The estimate is not a quote. It leaves out your discounts, credits and exchange
 rate, traffic above the stated assumptions, and paid plans that your subscription
@@ -22,6 +27,11 @@ The expiry service costs a small amount every month; `bootstrap` shows it.
 | `maxEstimatedSessionCostEur` | 5 | above it, `--accept-cost` is needed |
 | `plannedMonthlyBudgetEur` | 25 | compared with the estimates of this month's sessions |
 | `requireCloudJanitor` | true | cannot be switched off |
+| `allowExpensiveProfiles` | false | set to `true` in `config.yaml` for AKS-009 and AKS-010 |
+
+Azure Firewall Basic costs about EUR 0.40 per hour with its two addresses, also when
+it is idle. Those two scenarios therefore need that explicit setting, and their
+estimate includes a longer cleanup margin.
 
 An Azure budget only sends messages. It does not stop spending, and cost data is
 often a day behind.
@@ -31,6 +41,9 @@ often a day behind.
 1. `akslab destroy`, or
 2. the janitor, within about an hour after expiry, with your computer off, or
 3. `akslab cleanup`, from any computer with the same configuration and sign-in.
+
+A key vault (AKS-004) remains in Azure's list of deleted vaults, at no cost. `destroy`
+and `cleanup` purge it. After removal by the janitor it stays there for seven days.
 
 All three use the registry in your subscription and check ownership before they
 delete. On a mismatch they delete nothing and report a conflict. While any session
@@ -61,7 +74,8 @@ Use this when AKSLab cannot run or `destroy` and `cleanup` keep failing.
    az resource list --subscription "$SUBSCRIPTION_ID" -g "$RG" -o table
    ```
 
-   Stop if you see anything that is not a lab cluster or registry.
+   Stop if you see anything that is not part of the scenario: a cluster, a registry or
+   vault, identities, networks, a firewall or a VM.
 
 3. Delete that group. AKS then removes `<name>-nodes`:
 

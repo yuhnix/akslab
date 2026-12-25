@@ -111,6 +111,18 @@ func TestPolicy(t *testing.T) {
 	}
 }
 
+func TestExpensiveIsReportedOnlyAlone(t *testing.T) {
+	p := Policy{AllowedRegions: []string{"westeurope"}, AllowedVMSkus: []string{"Standard_D4as_v5"}, MaxTTL: 4 * time.Hour}
+	r := LaunchRequest{Region: "westeurope", VMSku: "Standard_D4as_v5", ScenarioSkus: []string{"Standard_D4as_v5"}, TTL: 2 * time.Hour, ScenarioMaxTTL: 4 * time.Hour, Expensive: true}
+	if err := p.Check(r); !errors.Is(err, ErrExpensive) {
+		t.Errorf("got %v", err)
+	}
+	r.Region = "eastus"
+	if err := p.Check(r); errors.Is(err, ErrExpensive) || !errors.Is(err, ErrPolicy) {
+		t.Errorf("another objection is hidden: %v", err)
+	}
+}
+
 func TestRedact(t *testing.T) {
 	for _, in := range []string{
 		"Authorization: Bearer abcdefghijklmnop1234",
@@ -131,5 +143,27 @@ func TestRedact(t *testing.T) {
 		if Redact(s) != s {
 			t.Errorf("ordinary text changed: %q", Redact(s))
 		}
+	}
+}
+
+func TestSmallSizes(t *testing.T) {
+	for size, want := range map[string]string{
+		"Standard_D4as_v5": "Standard_D2as_v5", "Standard_D4as_v6": "Standard_D2as_v6", "Standard_D2as_v6": "Standard_D2as_v6", "Standard_NC24": "Standard_NC24",
+	} {
+		if got := SmallSize(size); got != want {
+			t.Errorf("%s: %s", size, got)
+		}
+	}
+	approved := []string{"Standard_D4as_v6"}
+	for size, want := range map[string]bool{"Standard_D4as_v6": true, "standard_d2as_v6": true, "Standard_D8as_v6": false, "Standard_D2as_v5": false} {
+		if SizeApproved(approved, size) != want {
+			t.Errorf("%s", size)
+		}
+	}
+}
+
+func TestVaultName(t *testing.T) {
+	if n := VaultName(NewSessionID()); len(n) > 24 || !strings.HasPrefix(n, "kv-") {
+		t.Errorf("%q is not a valid vault name", n)
 	}
 }

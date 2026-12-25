@@ -49,6 +49,9 @@ type world struct {
 	stuck         bool // deletion never finishes
 	nodeSurvives  bool // AKS forgets its node group
 	adminEnabled  bool
+	private       bool   // the API server is private
+	vmProbe       string // what the management VM reports
+	purgeErr      error
 	reg           *registry.Memory
 	order         []string // observable order of Azure writes
 }
@@ -68,13 +71,45 @@ func (w *world) MissingActions(context.Context, []string) ([]string, error) {
 	return w.missing, nil
 }
 func (w *world) VMSku(_ context.Context, _, name string) (*azure.SkuInfo, error) {
-	return &azure.SkuInfo{Name: name, Family: "f", VCPUs: 4}, nil
+	vcpus := 4
+	if strings.Contains(name, "_D2") {
+		vcpus = 2
+	}
+	return &azure.SkuInfo{Name: name, Family: "f", VCPUs: vcpus}, nil
 }
 func (w *world) ComputeQuota(context.Context, string, string) (azure.Quota, azure.Quota, error) {
 	return azure.Quota{Name: "f", Limit: w.quota}, azure.Quota{Name: "cores", Limit: w.quota}, nil
 }
-func (w *world) DefaultKubernetesVersion(context.Context, string) (string, error) { return "1.34", nil }
-func (w *world) DefenderForContainers(context.Context) (bool, error)              { return true, nil }
+func (w *world) KubernetesVersion(_ context.Context, _ string, previousMinor bool) (string, error) {
+	if previousMinor {
+		return "1.33", nil
+	}
+	return "1.34", nil
+}
+func (w *world) DefenderForContainers(context.Context) (bool, error) { return true, nil }
+func (w *world) Read(ctx context.Context, path, _ string, out any) error {
+	k, err := w.GetCluster(ctx, path)
+	if err != nil {
+		return err
+	}
+	raw, err := json.Marshal(k)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, out)
+}
+func (w *world) RunShell(context.Context, string, string) (string, error) {
+	w.log("probe from VM")
+	return w.vmProbe, nil
+}
+func (w *world) PutVaultSecret(_ context.Context, _, name, _ string) error {
+	w.log("store secret %s", name)
+	return nil
+}
+func (w *world) PurgeVault(_ context.Context, _, name, group string) error {
+	w.log("purge %s of %s", strings.TrimRight(name, "abcdefghijklmnopqrstuvwxyz0123456789"), kind(group[strings.LastIndex(group, "/")+1:]))
+	return w.purgeErr
+}
 
 func (w *world) GetResourceGroup(_ context.Context, name string) (*azure.ResourceGroup, error) {
 	w.mu.Lock()
@@ -133,7 +168,7 @@ func kind(name string) string {
 
 func (w *world) GetCluster(_ context.Context, id string) (*azure.Cluster, error) {
 	group := strings.Split(id, "/")[4]
-	raw := fmt.Sprintf(`{"id":%q,"properties":{"provisioningState":"Succeeded","fqdn":%q,"nodeResourceGroup":%q,"disableLocalAccounts":true,"identityProfile":{"kubeletidentity":{"objectId":%q}}}}`, id, fqdn, group+"-nodes", kubelet)
+	raw := fmt.Sprintf(`{"id":%q,"properties":{"provisioningState":"Succeeded","fqdn":%[2]q,"privateFQDN":%[2]q,"nodeResourceGroup":%[3]q,"disableLocalAccounts":true,"apiServerAccessProfile":{"enablePrivateCluster":%[4]t},"identityProfile":{"kubeletidentity":{"objectId":%[5]q}}}}`, id, fqdn, group+"-nodes", w.private, kubelet)
 	var c azure.Cluster
 	return &c, json.Unmarshal([]byte(raw), &c)
 }

@@ -3,17 +3,21 @@
 package contracts
 
 import (
+	"bytes"
 	"encoding/json"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	akslab "github.com/yuhnix/akslab"
+	"github.com/yuhnix/akslab/internal/catalog"
 	"github.com/yuhnix/akslab/internal/providers/bicep"
 	"github.com/yuhnix/akslab/internal/providers/terraform"
 )
@@ -73,14 +77,29 @@ func compile(t *testing.T, file string) template {
 	return out
 }
 
-func TestInputAndOutputContracts(t *testing.T) {
-	for _, m := range []struct{ name, tf, bicep string }{
-		{"aks-001", "scenarios/aks-001-acr-auth/terraform", "../../scenarios/aks-001-acr-auth/bicep/main.bicep"},
-		{"bootstrap", "infra/terraform/bootstrap", "../../infra/bicep/bootstrap/main.bicep"},
-	} {
-		t.Run(m.name, func(t *testing.T) {
+// scenarioDirs lists the scenario packages, for example "aks-001-acr-auth".
+func scenarioDirs(t *testing.T) []string {
+	t.Helper()
+	entries, err := fs.ReadDir(akslab.Assets, "scenarios")
+	if err != nil || len(entries) < 10 {
+		t.Fatalf("%d scenarios, %v", len(entries), err)
+	}
+	var out []string
+	for _, e := range entries {
+		out = append(out, e.Name())
+	}
+	return out
+}
+
+func TestInputContracts(t *testing.T) {
+	modules := map[string][2]string{"bootstrap": {"infra/terraform/bootstrap", "../../infra/bicep/bootstrap/main.bicep"}}
+	for _, d := range scenarioDirs(t) {
+		modules[d] = [2]string{"scenarios/" + d + "/terraform", "../../scenarios/" + d + "/bicep/main.bicep"}
+	}
+	for name, m := range modules {
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			tpl := compile(t, m.bicep)
+			tpl := compile(t, m[1])
 			var params []string
 			for p := range tpl.Parameters {
 				params = append(params, terraform.SnakeCase(p))
@@ -89,13 +108,133 @@ func TestInputAndOutputContracts(t *testing.T) {
 				params = append(params, terraform.SnakeCase(p))
 			}
 			slices.Sort(params)
-			if vars := terraformVariables(t, m.tf); !slices.Equal(vars, params) {
+			if vars := terraformVariables(t, m[0]); !slices.Equal(vars, params) {
 				t.Errorf("inputs differ\nterraform %v\nbicep     %v", vars, params)
 			}
 			if tpl.Outputs["akslab"] == nil {
-				t.Error("bicep has no akslab output")
+				t.Fatal("bicep has no akslab output")
+			}
+			if name != "bootstrap" {
+				sameResources(t, m[0], tpl)
 			}
 		})
+	}
+}
+
+var tfOutputResource = regexp.MustCompile(`(?m)^      ([a-zA-Z]+) = \{\n((?:        .*\n)+)`)
+
+// sameResources compares the resources in both output contracts, by key and field,
+// with each other and with what the scenario refers to.
+func sameResources(t *testing.T, dir string, tpl template) {
+	raw, err := fs.ReadFile(akslab.Assets, dir+"/outputs.tf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tf := map[string][]string{}
+	for _, m := range tfOutputResource.FindAllStringSubmatch(string(raw), -1) {
+		for line := range strings.Lines(m[2]) {
+			tf[m[1]] = append(tf[m[1]], strings.Fields(line)[0])
+		}
+		slices.Sort(tf[m[1]])
+	}
+	value := tpl.Outputs["akslab"].(map[string]any)["value"].(map[string]any)
+	arm := map[string][]string{}
+	for key, r := range value["resources"].(map[string]any) {
+		arm[key] = slices.Sorted(maps.Keys(r.(map[string]any)))
+	}
+	if !reflect.DeepEqual(tf, arm) {
+		t.Errorf("output resources differ\nterraform %v\nbicep     %v", tf, arm)
+	}
+
+	cat, err := catalog.Load(akslab.Assets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sc := range cat.List() {
+		if sc.Dir+"/terraform" != dir {
+			continue
+		}
+		var used []string
+		for _, op := range sc.Spec.Setup.Operations {
+			used = append(used, op.Params.ResourceKeys()...)
+		}
+		for _, c := range sc.Spec.Validation.Checks {
+			used = append(used, c.Params.ResourceKeys()...)
+		}
+		for _, key := range used {
+			if tf[key] == nil {
+				t.Errorf("the scenario uses resource %q, which is not an output", key)
+			}
+		}
+	}
+}
+
+// The input contract is shared, so every scenario has the same variables file.
+func TestVariablesAreIdentical(t *testing.T) {
+	var first []byte
+	for _, d := range scenarioDirs(t) {
+		raw, err := fs.ReadFile(akslab.Assets, "scenarios/"+d+"/terraform/variables.tf")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if first == nil {
+			first = raw
+		} else if !bytes.Equal(first, raw) {
+			t.Errorf("%s has different variables", d)
+		}
+	}
+}
+
+var tfResource = regexp.MustCompile(`(?ms)^resource "([a-z0-9_]+)" "([a-z0-9_]+)" \{\n(.*?)^\}`)
+
+// The plan inspection refuses a resource when it cannot tell where it goes.
+func TestEveryTerraformResourceCanBeLocated(t *testing.T) {
+	located := regexp.MustCompile(`(?m)^  (resource_group_name|` + strings.Join(terraform.LocatingIDs, "|") + `)\s+=`)
+	n := 0
+	for _, dir := range []string{"infra/terraform/modules", "scenarios"} {
+		err := fs.WalkDir(akslab.Assets, dir, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || !strings.HasSuffix(p, ".tf") {
+				return err
+			}
+			raw, err := fs.ReadFile(akslab.Assets, p)
+			for _, m := range tfResource.FindAllStringSubmatch(string(raw), -1) {
+				n++
+				if !located.MatchString(m[3]) {
+					t.Errorf("%s: %s.%s has no attribute that shows its scope", p, m[1], m[2])
+				}
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n < 40 {
+		t.Errorf("only %d resources found", n)
+	}
+}
+
+// Private DNS records and links must agree on the names the exercises use.
+func TestSharedScenarioLiterals(t *testing.T) {
+	for dir, literals := range map[string][]string{
+		"aks-004-workload-identity":   {"system:serviceaccount:orders:orders-api", "kv-${"},
+		"aks-005-address-space":       {"10.20.0.0/16", "10.20.0.0/26"},
+		"aks-006-who-can-deploy":      {"system:serviceaccount:akslab-app:release-agent"},
+		"aks-008-private-unreachable": {"10.20.0.0/24", "10.30.0.0/24", "aks-to-management", "management-to-aks"},
+		"aks-009-no-way-out":          {"10.20.0.0/24", "10.20.1.0/26", "10.20.1.64/26", "0.0.0.0/0", "userDefinedRouting"},
+		"aks-010-hub-spoke":           {"10.20.0.0/24", "10.30.0.0/26", "10.30.0.64/26", "10.40.0.0/24", "10.40.0.0/16", "data.akslab.internal", "aks-to-hub", "hub-to-aks", "8080"},
+	} {
+		for _, file := range []string{"terraform/main.tf", "bicep/main.bicep"} {
+			raw, err := fs.ReadFile(akslab.Assets, "scenarios/"+dir+"/"+file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, l := range literals {
+				if !strings.Contains(string(raw), l) {
+					t.Errorf("%s/%s lacks %s", dir, file, l)
+				}
+			}
+		}
 	}
 }
 
@@ -111,18 +250,35 @@ func TestSecurityAndCostSettings(t *testing.T) {
 			{`sku_tier="Free"`, `"tier":"Free"`},
 			{`local_account_disabled=true`, `"disableLocalAccounts":true`},
 			{`azure_rbac_enabled=true`, `"enableAzureRBAC":true`},
-			{`run_command_enabled=false`, `"disableRunCommand":true`},
+			{`run_command_enabled=false`, `'disableRunCommand',true()`},
 			{`azure_policy_enabled=false`, `"azurepolicy":{"enabled":false}`},
 			{`os_disk_type="Managed"`, `"osDiskType":"Managed"`},
 			{`os_sku="Ubuntu"`, `"osSKU":"Ubuntu"`},
-			{`network_plugin_mode="overlay"`, `"networkPluginMode":"overlay"`},
-			{`outbound_type="loadBalancer"`, `"outboundType":"loadBalancer"`},
-			{`managed_outbound_ip_count=1`, `"managedOutboundIPs":{"count":1}`},
+			{`variable"network_plugin_mode"{type=stringdefault="overlay"}`, `"networkPluginMode":{"type":"string","defaultValue":"overlay"`},
+			{`variable"outbound_type"{type=stringdefault="loadBalancer"}`, `"outboundType":{"type":"string","defaultValue":"loadBalancer"`},
+			{`managed_outbound_ip_count=1`, `createObject('managedOutboundIPs',createObject('count',1))`},
 			{`oidc_issuer_enabled=true`, `"oidcIssuerProfile":{"enabled":true}`},
 			{`node_os_upgrade_channel="None"`, `"nodeOSUpgradeChannel":"None"`},
 			{`mode="Manual"`, `"nodeProvisioningProfile":{"mode":"Manual"}`},
 			{`max_surge="10%"`, `"maxSurge":"10%"`},
 			{`b1ff04bb-8a4e-4dc4-8eb5-8693973ce19b`, `b1ff04bb-8a4e-4dc4-8eb5-8693973ce19b`},
+			{`private_cluster_public_fqdn_enabled=false`, `'enablePrivateClusterPublicFQDN',false()`},
+		}},
+		{"infra/terraform/modules/cluster-identity/main.tf", "../../infra/bicep/modules/cluster-identity/main.bicep", [][2]string{
+			{`4d97b98b-1d4f-4787-a291-c67834d212e7`, `4d97b98b-1d4f-4787-a291-c67834d212e7`},
+		}},
+		{"infra/terraform/modules/linux-vm/main.tf", "../../infra/bicep/modules/linux-vm/main.bicep", [][2]string{
+			{`disable_password_authentication=true`, `"disablePasswordAuthentication":true`},
+			{`storage_account_type="StandardSSD_LRS"`, `"storageAccountType":"StandardSSD_LRS"`},
+			{`disk_size_gb=32`, `"diskSizeGB":32`},
+			{`offer="ubuntu-24_04-lts"`, `"offer":"ubuntu-24_04-lts"`},
+			{`secure_boot_enabled=true`, `"secureBootEnabled":true`},
+			{`endswith(var.vm_size,"_v6")`, `endsWith(parameters('vmSize'),'_v6')`},
+		}},
+		{"infra/terraform/modules/firewall/main.tf", "../../infra/bicep/modules/firewall/main.bicep", [][2]string{
+			{`sku_tier="Basic"`, `"sku":{"name":"AZFW_VNet","tier":"Basic"}`},
+			{`sku="Basic"`, `"sku":{"tier":"Basic"}`},
+			{`destination_fqdn_tags=["AzureKubernetesService"]`, `"fqdnTags":["AzureKubernetesService"]`},
 		}},
 		{"infra/terraform/modules/acr/main.tf", "../../infra/bicep/modules/acr/main.bicep", [][2]string{
 			{`sku="Basic"`, `"name":"Basic"`},
@@ -148,7 +304,12 @@ func TestSecurityAndCostSettings(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			tf, arm := compact(string(raw)), compact(compile(t, m.bicep).raw)
+			// Defaults of optional settings are part of the baseline.
+			variables, err := fs.ReadFile(akslab.Assets, strings.TrimSuffix(m.tf, "main.tf")+"variables.tf")
+			if err != nil {
+				t.Fatal(err)
+			}
+			tf, arm := compact(string(raw)+string(variables)), compact(compile(t, m.bicep).raw)
 			for _, p := range m.pairs {
 				if !strings.Contains(tf, p[0]) {
 					t.Errorf("terraform lacks %s", p[0])
@@ -161,7 +322,29 @@ func TestSecurityAndCostSettings(t *testing.T) {
 	}
 }
 
-// The scenario must never grant the permission whose absence is the exercise.
+// A scenario must never contain the change that is the exercise.
+func TestScenariosDoNotContainTheirSolution(t *testing.T) {
+	for dir, forbidden := range map[string][]string{
+		"aks-004-workload-identity":   {"4633458b-17de-408a-b874-0445c86b69e6", "Key Vault Secrets User", "serviceaccount:akslab-app"},
+		"aks-006-who-can-deploy":      {"a7ffa36f-339b-4b5c-8bdf-e2c188b2c0eb", "RBAC Writer", "/namespaces/"},
+		"aks-008-private-unreachable": {"virtual_network_link", "virtualNetworkLinks"},
+		"aks-009-no-way-out":          {"prices.azure.com"},
+		"aks-010-hub-spoke":           {"hub-to-data", "data-to-hub", "NetworkRule", "network_rule_collection"},
+	} {
+		for _, file := range []string{"terraform/main.tf", "bicep/main.bicep"} {
+			raw, err := fs.ReadFile(akslab.Assets, "scenarios/"+dir+"/"+file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, f := range forbidden {
+				if strings.Contains(string(raw), f) {
+					t.Errorf("%s/%s contains %q", dir, file, f)
+				}
+			}
+		}
+	}
+}
+
 func TestScenarioDoesNotGrantPull(t *testing.T) {
 	for _, dir := range []string{"infra", "scenarios/aks-001-acr-auth/terraform", "scenarios/aks-001-acr-auth/bicep"} {
 		_ = fs.WalkDir(akslab.Assets, dir, func(p string, d fs.DirEntry, err error) error {

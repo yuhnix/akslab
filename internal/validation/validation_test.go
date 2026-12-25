@@ -63,6 +63,11 @@ func (l *lab) EffectiveGrants(context.Context, string, string) ([]azure.Grant, b
 	return l.grants, true, l.azureErr
 }
 
+func (l *lab) Read(context.Context, string, string, any) error { return azure.ErrNotFound }
+func (l *lab) RunShell(context.Context, string, string) (string, error) {
+	return "", errors.New("no VM")
+}
+
 func (l *lab) canPull() bool {
 	for _, g := range l.grants {
 		if g.GivesPull() {

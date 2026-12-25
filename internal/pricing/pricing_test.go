@@ -8,11 +8,15 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	akslab "github.com/yuhnix/akslab"
+	"github.com/yuhnix/akslab/internal/catalog"
+	"github.com/yuhnix/akslab/internal/config"
+	"github.com/yuhnix/akslab/internal/safety"
 )
 
 // fixture answers from recorded West Europe retail rows (2026-12-25).
@@ -162,5 +166,40 @@ func TestRetailPaginationRetryAndCache(t *testing.T) {
 	}
 	if calls != 3 {
 		t.Fatalf("%d calls, want 3 (retry, two pages, then cache)", calls)
+	}
+}
+
+// Every scenario must be priced in full for both supported VM series, and the
+// firewall profiles must need explicit permission.
+func TestEveryScenarioIsPriced(t *testing.T) {
+	cat, err := catalog.Load(akslab.Assets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sc := range cat.List() {
+		p, err := LoadProfile(akslab.Assets, sc.Spec.Pricing.Profile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.Expensive != (sc.Spec.Limits.CostClass == "enterprise") {
+			t.Errorf("%s: cost class %s, expensive %v", sc.Metadata.ID, sc.Spec.Limits.CostClass, p.Expensive)
+		}
+		pre := sc.Spec.Prerequisites
+		for _, size := range pre.ApprovedNodeSkus {
+			values := map[string]string{"nodeVmSize": size, "nodeCount": strconv.Itoa(pre.MinimumSystemNodes), "smallVmSize": safety.SmallSize(size), "smallNodeCount": strconv.Itoa(pre.AdditionalNodes)}
+			for k, v := range sc.Spec.Pricing.Assumptions {
+				values[k] = strconv.FormatFloat(v, 'f', -1, 64)
+			}
+			ttl := time.Duration(sc.Spec.Limits.DefaultTTLMinutes) * time.Minute
+			est, err := Calculate(context.Background(), newFixture(t), Request{Profile: p, Region: "westeurope", Duration: ttl, Currency: "EUR", TaxRate: 0.21, Values: values})
+			if err != nil || len(est.Unpriced) != 0 {
+				t.Errorf("%s with %s: %v, unpriced %+v", sc.Metadata.ID, size, err, est)
+				continue
+			}
+			t.Logf("%s %s: %.2f EUR for %s, %d lines", sc.Metadata.ID, size, est.Total, ttl, len(est.Lines))
+			if limit := config.Default("", "", "").Safety.MaxEstimatedSessionCost; est.Total > limit {
+				t.Errorf("%s: %.2f EUR exceeds the default session limit of %.2f", sc.Metadata.ID, est.Total, limit)
+			}
+		}
 	}
 }

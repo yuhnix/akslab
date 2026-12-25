@@ -16,7 +16,7 @@ const propagation = "Azure permission changes can take several minutes to apply;
 // pullRole passes when the kubelet identity can pull from this registry and only
 // that.
 func pullRole(ctx context.Context, t Target, p catalog.Params) (verdict, error) {
-	res, err := t.registry(p)
+	res, err := t.Outputs.Resource(p.Registry)
 	if err != nil {
 		return verdict{}, err
 	}
@@ -44,7 +44,7 @@ func pullRole(ctx context.Context, t Target, p catalog.Params) (verdict, error) 
 // secureAuthentication passes while no credential-based or over-privileged way
 // into the registry exists.
 func secureAuthentication(ctx context.Context, t Target, p catalog.Params) (verdict, error) {
-	res, err := t.registry(p)
+	res, err := t.Outputs.Resource(p.Registry)
 	if err != nil {
 		return verdict{}, err
 	}

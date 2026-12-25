@@ -144,7 +144,7 @@ func InspectPlan(raw []byte, policy providers.ChangePolicy) (providers.PlanSumma
 				return sum, fmt.Errorf("%w: %s targets resource group %s", providers.ErrUnsafePlan, rc.Address, group)
 			}
 		}
-		for _, attr := range []string{"scope", "subscription_id", "storage_account_id", "automation_account_id"} {
+		for _, attr := range LocatingIDs {
 			if id, ok := rc.Change.After[attr].(string); ok {
 				located = true
 				if err := policy.CheckID(id); err != nil {
@@ -178,6 +178,13 @@ func (a *Adapter) Apply(ctx context.Context, req providers.Request) (json.RawMes
 	}
 	raw, err := a.run(ctx, req, dir, 2*time.Minute, "output", "-json", "akslab")
 	return raw, err
+}
+
+// LocatingIDs are attributes that name the parent of a resource, or what it applies
+// to, for resources without a resource group of their own.
+var LocatingIDs = []string{
+	"scope", "subscription_id", "storage_account_id", "automation_account_id", "subnet_id", "virtual_network_id", "remote_virtual_network_id",
+	"route_table_id", "network_security_group_id", "user_assigned_identity_id", "private_dns_zone_id", "firewall_policy_id",
 }
 
 type module struct {

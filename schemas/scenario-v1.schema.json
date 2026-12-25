@@ -18,7 +18,7 @@
         "title": { "type": "string", "minLength": 3, "maxLength": 80 },
         "category": { "enum": ["identity", "storage", "scheduling", "networking", "operations"] },
         "difficulty": { "enum": ["beginner", "intermediate", "advanced"] },
-        "mode": { "enum": ["break-fix"] },
+        "mode": { "enum": ["break-fix", "build", "day-2"] },
         "status": { "enum": ["experimental", "validated", "retired"] },
         "summary": { "type": "string", "minLength": 10, "maxLength": 400 }
       }
@@ -26,7 +26,7 @@
     "spec": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["estimatedMinutes", "backends", "prerequisites", "infrastructure", "limits", "pricing", "workload", "images", "setup", "validation", "documents"],
+      "required": ["estimatedMinutes", "backends", "prerequisites", "infrastructure", "limits", "pricing", "setup", "validation", "documents"],
       "properties": {
         "estimatedMinutes": { "type": "integer", "minimum": 5, "maximum": 240 },
         "backends": {
@@ -41,21 +41,24 @@
           "additionalProperties": false,
           "required": ["providers", "minimumSystemNodes", "nodeOsDiskSizeGb", "approvedNodeSkus"],
           "properties": {
-            "providers": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^Microsoft\\.[A-Za-z]+$" } },
+            "providers": { "type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "pattern": "^Microsoft\\.[A-Za-z]+$"} },
             "minimumSystemNodes": { "type": "integer", "minimum": 1, "maximum": 5 },
             "nodeOsDiskSizeGb": { "type": "integer", "minimum": 30, "maximum": 256 },
-            "approvedNodeSkus": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^Standard_[A-Za-z0-9_]+$" } }
+            "approvedNodeSkus": { "type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "pattern": "^Standard_[A-Za-z0-9_]+$"} },
+            "additionalNodes": {
+              "description": "Extra 2-vCPU machines of the approved series, including those the learner adds.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 3
+            },
+            "kubernetesVersion": { "enum": ["default", "previousMinor"] }
           }
         },
         "infrastructure": {
           "type": "object",
           "additionalProperties": false,
           "required": ["terraform", "bicep", "summary"],
-          "properties": {
-            "terraform": { "$ref": "#/$defs/relativePath" },
-            "bicep": { "$ref": "#/$defs/relativePath" },
-            "summary": { "type": "string", "minLength": 5 }
-          }
+          "properties": { "terraform": {"$ref": "#/$defs/relativePath"}, "bicep": {"$ref": "#/$defs/relativePath"}, "summary": {"type": "string", "minLength": 5} }
         },
         "limits": {
           "type": "object",
@@ -73,11 +76,7 @@
           "required": ["profile", "assumptions"],
           "properties": {
             "profile": { "type": "string", "pattern": "^[a-z0-9-]+$" },
-            "assumptions": {
-              "type": "object",
-              "propertyNames": { "pattern": "^[a-z][A-Za-z]+$" },
-              "additionalProperties": { "type": "number", "minimum": 0 }
-            }
+            "assumptions": { "type": "object", "propertyNames": {"pattern": "^[a-z][A-Za-z]+$"}, "additionalProperties": {"type": "number", "minimum": 0} }
           }
         },
         "workload": {
@@ -88,7 +87,7 @@
             "namespace": { "type": "string", "pattern": "^akslab-[a-z0-9-]{1,50}$" },
             "deployment": { "$ref": "#/$defs/k8sName" },
             "serviceAccount": { "$ref": "#/$defs/k8sName" },
-            "replicas": { "type": "integer", "minimum": 1, "maximum": 10 }
+            "replicas": { "type": "integer", "minimum": 1, "maximum": 30 }
           }
         },
         "images": {
@@ -97,7 +96,7 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["name", "source", "repository", "tag"],
+            "required": ["name", "source"],
             "properties": {
               "name": { "$ref": "#/$defs/k8sName" },
               "source": { "type": "string", "pattern": "^mcr\\.microsoft\\.com/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$" },
@@ -110,36 +109,26 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["operations"],
-          "properties": {
-            "operations": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/operation" } }
-          }
+          "properties": { "operations": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/operation"}} }
         },
         "validation": {
           "type": "object",
           "additionalProperties": false,
           "required": ["checks"],
-          "properties": {
-            "checks": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/check" } }
-          }
+          "properties": { "checks": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/check"}} }
         },
         "documents": {
           "type": "object",
           "additionalProperties": false,
           "required": ["challenge", "hints", "solution"],
-          "properties": {
-            "challenge": { "$ref": "#/$defs/relativePath" },
-            "hints": { "$ref": "#/$defs/relativePath" },
-            "solution": { "$ref": "#/$defs/relativePath" }
-          }
-        }
+          "properties": { "challenge": {"$ref": "#/$defs/relativePath"}, "hints": {"$ref": "#/$defs/relativePath"}, "solution": {"$ref": "#/$defs/relativePath"} }
+        },
+        "privateCluster": { "description": "The Kubernetes API is not reachable from the workstation.", "type": "boolean" }
       }
     }
   },
   "$defs": {
-    "relativePath": {
-      "type": "string",
-      "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$"
-    },
+    "relativePath": { "type": "string", "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$" },
     "k8sName": { "type": "string", "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" },
     "resourceKey": { "description": "Key under `resources` in the output contract.", "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" },
     "timeoutSeconds": { "type": "integer", "minimum": 5, "maximum": 1800 },
@@ -148,40 +137,81 @@
       "additionalProperties": false,
       "required": ["type", "params"],
       "properties": {
-        "type": { "enum": ["acr.assertNoPullGrant", "acr.importImage", "kubernetes.apply", "expectInitialState"] },
+        "type": { "enum": ["acr.assertNoPullGrant", "acr.importImage", "keyvault.putSecret", "kubernetes.apply", "expectInitialState"] },
         "params": { "type": "object" }
       },
       "allOf": [
         {
-          "if": { "properties": { "type": { "const": "acr.assertNoPullGrant" } } },
-          "then": { "properties": { "params": {
-            "additionalProperties": false, "required": ["registry"],
-            "properties": { "registry": { "$ref": "#/$defs/resourceKey" } }
-          } } }
+          "if": { "properties": {"type": {"const": "acr.assertNoPullGrant"}} },
+          "then": {
+            "properties": { "params": {"additionalProperties": false, "required": ["registry"], "properties": {"registry": {"$ref": "#/$defs/resourceKey"}}} }
+          }
         },
         {
-          "if": { "properties": { "type": { "const": "acr.importImage" } } },
-          "then": { "properties": { "params": {
-            "additionalProperties": false, "required": ["registry", "image"],
-            "properties": { "registry": { "$ref": "#/$defs/resourceKey" }, "image": { "$ref": "#/$defs/k8sName" } }
-          } } }
-        },
-        {
-          "if": { "properties": { "type": { "const": "kubernetes.apply" } } },
-          "then": { "properties": { "params": {
-            "additionalProperties": false, "required": ["manifest", "registry"],
-            "properties": { "manifest": { "$ref": "#/$defs/relativePath" }, "registry": { "$ref": "#/$defs/resourceKey" } }
-          } } }
-        },
-        {
-          "if": { "properties": { "type": { "const": "expectInitialState" } } },
-          "then": { "properties": { "params": {
-            "additionalProperties": false, "required": ["condition", "timeoutSeconds"],
+          "if": { "properties": {"type": {"const": "acr.importImage"}} },
+          "then": {
             "properties": {
-              "condition": { "enum": ["registryAuthenticationFailure"] },
-              "timeoutSeconds": { "$ref": "#/$defs/timeoutSeconds" }
+              "params": {
+                "additionalProperties": false,
+                "required": ["registry", "image"],
+                "properties": { "registry": {"$ref": "#/$defs/resourceKey"}, "image": {"$ref": "#/$defs/k8sName"} }
+              }
             }
-          } } }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "keyvault.putSecret"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["vault", "secret"],
+                "properties": { "vault": {"$ref": "#/$defs/resourceKey"}, "secret": {"$ref": "#/$defs/k8sName"} }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "kubernetes.apply"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["manifest"],
+                "properties": { "manifest": {"$ref": "#/$defs/relativePath"}, "registry": {"$ref": "#/$defs/resourceKey"} }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "expectInitialState"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["condition", "timeoutSeconds"],
+                "properties": {
+                  "condition": { "enum": ["registryAuthenticationFailure", "podEvent", "disruptionBlocked", "subnetExhausted", "managementPathBroken"] },
+                  "timeoutSeconds": { "$ref": "#/$defs/timeoutSeconds" },
+                  "reason": { "enum": ["Unhealthy", "FailedScheduling"] },
+                  "pattern": { "type": "string", "minLength": 3, "maxLength": 200 },
+                  "vm": { "$ref": "#/$defs/resourceKey" }
+                },
+                "allOf": [
+                  {
+                    "if": { "properties": {"condition": {"const": "podEvent"}} },
+                    "then": { "required": ["reason", "pattern"] },
+                    "else": { "not": {"anyOf": [{"required": ["reason"]}, {"required": ["pattern"]}]} }
+                  },
+                  {
+                    "if": { "properties": {"condition": {"const": "managementPathBroken"}} },
+                    "then": { "required": ["vm"] },
+                    "else": { "not": {"anyOf": [{"required": ["vm"]}]} }
+                  }
+                ]
+              }
+            }
+          }
         }
       ]
     },
@@ -192,33 +222,222 @@
       "properties": {
         "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]+$" },
         "title": { "type": "string", "minLength": 3, "maxLength": 60 },
-        "type": { "enum": ["azure.acr.pullRole", "azure.acr.secureAuthentication", "kubernetes.deploymentReady", "kubernetes.imagePullProbe"] },
+        "type": {
+          "enum": [
+            "azure.acr.pullRole",
+            "azure.acr.secureAuthentication",
+            "kubernetes.deploymentReady",
+            "kubernetes.imagePullProbe",
+            "kubernetes.workloadReady",
+            "kubernetes.volumeBound",
+            "kubernetes.volumeTopology",
+            "kubernetes.noStoredSecrets",
+            "kubernetes.disruptionBudget",
+            "azure.aks.systemPoolReserved",
+            "azure.aks.subnetHeadroom",
+            "azure.aks.healthy",
+            "azure.aks.upgraded",
+            "azure.aks.private",
+            "azure.aks.nodePool",
+            "kubernetes.placement",
+            "azure.identity.federation",
+            "azure.aks.namespaceAccess",
+            "azure.aks.entraOnly",
+            "azure.keyvault.leastPrivilege",
+            "azure.vm.reachesApi",
+            "azure.dns.linked",
+            "azure.firewall.applicationRule",
+            "azure.firewall.networkRule",
+            "azure.aks.egressPath",
+            "azure.network.transit"
+          ]
+        },
         "points": { "type": "integer", "minimum": 1, "maximum": 100 },
         "required": { "type": "boolean" },
         "dependsOn": {
           "description": "Checks that must PASS first; otherwise this check is SKIPPED.",
-          "type": "array", "uniqueItems": true, "items": { "type": "string" }
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string" }
         },
         "params": { "type": "object" }
       },
       "allOf": [
         {
-          "if": { "properties": { "type": { "enum": ["azure.acr.pullRole", "azure.acr.secureAuthentication"] } } },
-          "then": { "properties": { "params": {
-            "additionalProperties": false, "required": ["registry"],
-            "properties": { "registry": { "$ref": "#/$defs/resourceKey" } }
-          } } }
+          "if": { "properties": {"type": {"enum": ["azure.acr.pullRole", "azure.acr.secureAuthentication"]}} },
+          "then": {
+            "properties": { "params": {"additionalProperties": false, "required": ["registry"], "properties": {"registry": {"$ref": "#/$defs/resourceKey"}}} }
+          }
         },
         {
-          "if": { "properties": { "type": { "enum": ["kubernetes.deploymentReady", "kubernetes.imagePullProbe"] } } },
-          "then": { "properties": { "params": {
-            "additionalProperties": false, "required": ["registry", "image", "timeoutSeconds"],
+          "if": { "properties": {"type": {"enum": ["kubernetes.deploymentReady", "kubernetes.imagePullProbe"]}} },
+          "then": {
             "properties": {
-              "registry": { "$ref": "#/$defs/resourceKey" },
-              "image": { "$ref": "#/$defs/k8sName" },
-              "timeoutSeconds": { "$ref": "#/$defs/timeoutSeconds" }
+              "params": {
+                "additionalProperties": false,
+                "required": ["registry", "image", "timeoutSeconds"],
+                "properties": {
+                  "registry": { "$ref": "#/$defs/resourceKey" },
+                  "image": { "$ref": "#/$defs/k8sName" },
+                  "timeoutSeconds": { "$ref": "#/$defs/timeoutSeconds" }
+                }
+              }
             }
-          } } }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "kubernetes.workloadReady"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["image", "timeoutSeconds"],
+                "properties": { "image": {"$ref": "#/$defs/k8sName"}, "timeoutSeconds": {"$ref": "#/$defs/timeoutSeconds"}, "allowMoreReplicas": {"type": "boolean"} }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "kubernetes.volumeBound",
+                  "kubernetes.volumeTopology",
+                  "kubernetes.noStoredSecrets",
+                  "kubernetes.disruptionBudget",
+                  "azure.aks.systemPoolReserved",
+                  "azure.aks.subnetHeadroom",
+                  "azure.aks.healthy",
+                  "azure.aks.upgraded",
+                  "azure.aks.private"
+                ]
+              }
+            }
+          },
+          "then": { "properties": {"params": {"additionalProperties": false, "required": [], "properties": {}}} }
+        },
+        {
+          "if": { "properties": {"type": {"const": "azure.aks.nodePool"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["label", "taint", "minNodes", "maxNodes"],
+                "properties": {
+                  "label": { "type": "string", "pattern": "^[a-z0-9./-]+=[a-z0-9-]+$" },
+                  "taint": { "type": "string", "pattern": "^[a-z0-9./-]+=[a-z0-9-]+:(NoSchedule|NoExecute)$" },
+                  "minNodes": { "type": "integer", "minimum": 1, "maximum": 3 },
+                  "maxNodes": { "type": "integer", "minimum": 1, "maximum": 3 }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "kubernetes.placement"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["label", "minNodes"],
+                "properties": { "label": {"type": "string", "pattern": "^[a-z0-9./-]+=[a-z0-9-]+$"}, "minNodes": {"type": "integer", "minimum": 1, "maximum": 3} }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"enum": ["azure.identity.federation", "azure.aks.namespaceAccess", "azure.aks.entraOnly"]}} },
+          "then": {
+            "properties": { "params": {"additionalProperties": false, "required": ["identity"], "properties": {"identity": {"$ref": "#/$defs/resourceKey"}}} }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "azure.keyvault.leastPrivilege"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["vault", "identity", "secret"],
+                "properties": { "vault": {"$ref": "#/$defs/resourceKey"}, "identity": {"$ref": "#/$defs/resourceKey"}, "secret": {"$ref": "#/$defs/k8sName"} }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "azure.vm.reachesApi"}} },
+          "then": { "properties": {"params": {"additionalProperties": false, "required": ["vm"], "properties": {"vm": {"$ref": "#/$defs/resourceKey"}}}} }
+        },
+        {
+          "if": { "properties": {"type": {"const": "azure.dns.linked"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["vnet"],
+                "properties": { "vnet": {"$ref": "#/$defs/resourceKey"}, "zone": {"$ref": "#/$defs/resourceKey"} }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "azure.firewall.applicationRule"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["firewallPolicy", "fqdn"],
+                "properties": { "firewallPolicy": {"$ref": "#/$defs/resourceKey"}, "fqdn": {"type": "string", "pattern": "^[a-z0-9-]+(\\.[a-z0-9-]+)+$"} }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "azure.firewall.networkRule"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["firewallPolicy", "subnet", "vm", "port"],
+                "properties": {
+                  "firewallPolicy": { "$ref": "#/$defs/resourceKey" },
+                  "subnet": { "$ref": "#/$defs/resourceKey" },
+                  "vm": { "$ref": "#/$defs/resourceKey" },
+                  "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "azure.aks.egressPath"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["firewall", "subnet"],
+                "properties": { "firewall": {"$ref": "#/$defs/resourceKey"}, "subnet": {"$ref": "#/$defs/resourceKey"} }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "azure.network.transit"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["hub", "vnet", "subnet", "vm", "firewall"],
+                "properties": {
+                  "hub": { "$ref": "#/$defs/resourceKey" },
+                  "vnet": { "$ref": "#/$defs/resourceKey" },
+                  "subnet": { "$ref": "#/$defs/resourceKey" },
+                  "vm": { "$ref": "#/$defs/resourceKey" },
+                  "firewall": { "$ref": "#/$defs/resourceKey" }
+                }
+              }
+            }
+          }
         }
       ]
     }

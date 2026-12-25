@@ -1,0 +1,87 @@
+apiVersion: akslab.io/v1alpha1
+kind: Scenario
+metadata:
+  id: aks-006
+  version: 0.1.0
+  title: Who Can Deploy?
+  category: identity
+  difficulty: intermediate
+  mode: build
+  status: experimental
+  summary: >-
+    A release pipeline can sign in to the cluster but may not deploy anything. Give it
+    exactly the access it needs: one namespace, decided and reviewed in Azure.
+spec:
+  estimatedMinutes: 40
+  backends: [terraform, bicep]
+  prerequisites:
+    providers:
+      - Microsoft.ContainerService
+      - Microsoft.Compute
+      - Microsoft.Network
+      - Microsoft.ManagedIdentity
+      - Microsoft.Storage
+    minimumSystemNodes: 1
+    nodeOsDiskSizeGb: 64
+    approvedNodeSkus: [Standard_D4as_v5, Standard_D4as_v6]
+  infrastructure:
+    terraform: terraform
+    bicep: bicep/main.bicep
+    summary: AKS (Free tier, one system node) and a managed identity
+  limits:
+    defaultTtlMinutes: 120
+    maximumTtlMinutes: 240
+    costClass: basic
+  pricing:
+    profile: aks-basic
+    assumptions:
+      internetEgressGiB: 1
+      loadBalancerDataGiB: 1
+  workload:
+    namespace: akslab-app
+    deployment: release-agent
+    serviceAccount: release-agent
+    replicas: 1
+  images:
+    # Azure Linux base image with a shell and curl; runs without root.
+    - name: app
+      source: mcr.microsoft.com/azurelinux/base/core@sha256:3d80808f5246bec33b0ba1c13c11ae5639fb322520b4781a8ca8e061e3817cf9
+  setup:
+    operations:
+      - type: kubernetes.apply
+        params:
+          manifest: manifests/app.yaml
+      - type: expectInitialState
+        params:
+          condition: podEvent
+          reason: Unhealthy
+          pattern: 'deployment refused: HTTP 403'
+          timeoutSeconds: 600
+  validation:
+    checks:
+      - id: namespace-access
+        title: Access to one namespace only
+        type: azure.aks.namespaceAccess
+        points: 45
+        required: true
+        params:
+          identity: identity
+      - id: application-ready
+        title: Application ready
+        type: kubernetes.workloadReady
+        points: 30
+        required: true
+        params:
+          image: app
+          timeoutSeconds: 90
+      - id: entra-only
+        title: Access is decided in Azure
+        type: azure.aks.entraOnly
+        points: 25
+        required: true
+        params:
+          identity: identity
+  documents:
+    challenge: challenge.md
+    hints: hints.md
+    solution: solution.md

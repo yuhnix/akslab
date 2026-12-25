@@ -68,6 +68,9 @@ func NodeResourceGroupName(sessionID string) string { return ResourceGroupName(s
 // NamePrefix is the sanitized prefix for globally unique resource names.
 func NamePrefix(sessionID string) string { return "akslab" + sessionID }
 
+// VaultName is the globally unique name of a session's key vault.
+func VaultName(sessionID string) string { return "kv-" + NamePrefix(sessionID) }
+
 // DeterministicGUID derives a stable GUID, so retried role assignments do not
 // create duplicates.
 func DeterministicGUID(parts ...string) string {

@@ -1,7 +1,7 @@
 VERSION ?= 0.1.0-dev
 LDFLAGS := -s -w -X github.com/yuhnix/akslab/internal/version.Version=$(VERSION)
 BICEP   ?= $(shell command -v bicep || echo $(HOME)/.azure/bin/bicep)
-TF_DIRS := infra/terraform/bootstrap scenarios/aks-001-acr-auth/terraform
+SCENARIOS := $(sort $(patsubst scenarios/%/scenario.yaml,%,$(wildcard scenarios/*/scenario.yaml)))
 AZURITE := mcr.microsoft.com/azure-storage/azurite:3.35.0
 DOCKER  ?= docker
 
@@ -27,18 +27,14 @@ lint:
 test: ## Unit, contract and simulated janitor tests
 	go test -race ./...
 
-# The work is done on a copy, so no provider files end up in the source tree.
-terraform: ## Validate both roots and run the plan tests with a mocked provider
-	@set -e; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; cp -r infra scenarios "$$tmp"; \
-	for d in $(TF_DIRS); do \
-	  terraform -chdir="$$tmp/$$d" init -backend=false -input=false -lockfile=readonly >/dev/null; \
-	  terraform -chdir="$$tmp/$$d" validate; \
-	done; \
-	terraform -chdir="$$tmp/scenarios/aks-001-acr-auth/terraform" test
+# The work is done on a copy, so no provider files end up in the source tree. The
+# first init fills the provider cache; the rest then runs in parallel.
+terraform: ## Validate every root and run the plan tests with a mocked provider
+	scripts/test-terraform.sh infra/terraform/bootstrap $(SCENARIOS:%=scenarios/%/terraform)
 
-bicep: ## Compile and lint both Bicep entry points
-	$(BICEP) build --stdout infra/bicep/bootstrap/main.bicep >/dev/null
-	$(BICEP) build --stdout scenarios/aks-001-acr-auth/bicep/main.bicep >/dev/null
+bicep: ## Compile and lint every Bicep entry point
+	printf '%s\n' infra/bicep/bootstrap/main.bicep $(SCENARIOS:%=scenarios/%/bicep/main.bicep) | \
+	  xargs -P 4 -I{} sh -c '$(BICEP) build --stdout {} >/dev/null || exit 255'
 
 test-azurite: ## Run registry and janitor against the Azure Storage emulator
 	DOCKER=$(DOCKER) AZURITE=$(AZURITE) scripts/test-azurite.sh

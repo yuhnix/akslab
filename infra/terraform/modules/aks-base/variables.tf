@@ -53,3 +53,52 @@ variable "operator_object_id" {
 variable "operator_principal_type" {
   type = string
 }
+
+# Optional: scenario features. The defaults describe the plain baseline.
+
+variable "subnet_id" {
+  type    = string
+  default = null
+}
+
+# Control-plane identity; needed with a subnet of the scenario's own.
+variable "identity_id" {
+  type    = string
+  default = null
+}
+
+# "overlay", or null to give Pods addresses from the node subnet.
+variable "network_plugin_mode" {
+  type    = string
+  default = "overlay"
+}
+
+variable "outbound_type" {
+  type    = string
+  default = "loadBalancer"
+}
+
+variable "max_pods" {
+  type    = number
+  default = null
+}
+
+variable "critical_addons_only" {
+  type    = bool
+  default = false
+}
+
+variable "workload_identity" {
+  type    = bool
+  default = false
+}
+
+variable "private_cluster" {
+  type    = bool
+  default = false
+}
+
+variable "drain_timeout_minutes" {
+  type    = number
+  default = null
+}

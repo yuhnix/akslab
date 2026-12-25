@@ -1,22 +1,29 @@
 #!/usr/bin/env bash
-# Live acceptance of AKS-001 for one backend. THIS COSTS MONEY: it creates a real
-# AKS cluster in the enrolled subscription for roughly an hour.
+# Live acceptance of one scenario on one backend. THIS COSTS MONEY: it creates a
+# real AKS cluster in the enrolled subscription for one to two hours.
 #
-# Usage: AKSLAB_LIVE=yes scripts/live-acceptance.sh terraform|bicep
+# Usage: AKSLAB_LIVE=yes scripts/live-acceptance.sh terraform|bicep [aks-001 ... aks-010]
 #
 # Needs an initialized AKSLab configuration with a healthy expiry service. The cost
 # limits of that configuration apply; this script never overrides them. Destruction
 # always runs, and the cloud-side expiry is the safety net if it cannot.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-backend=${1:?usage: live-acceptance.sh terraform|bicep}
+usage="usage: live-acceptance.sh terraform|bicep [aks-NNN]"
+backend=${1:?$usage}
+scenario=${2:-aks-001}
 [[ $backend == terraform || $backend == bicep ]] || { echo "unknown backend: $backend" >&2; exit 2; }
+[[ $scenario =~ ^aks-0(0[1-9]|10)$ ]] || { echo "$usage" >&2; exit 2; }
 [[ ${AKSLAB_LIVE:-} == yes ]] || { echo "refusing: set AKSLAB_LIVE=yes to approve a paid deployment" >&2; exit 3; }
 
 akslab=${AKSLAB_BIN:-bin/akslab}
-out=evidence/$backend-$(date -u +%Y%m%dT%H%M%SZ)
+out=evidence/$scenario-$backend-$(date -u +%Y%m%dT%H%M%SZ)
 mkdir -p "$out"
 started=no
+case $scenario in
+aks-007 | aks-010) ttl=3h ;;
+*) ttl=2h ;;
+esac
 
 step() { echo "== $(date -u +%H:%M:%S) $*" | tee -a "$out/steps.txt"; }
 
@@ -47,35 +54,136 @@ check() {
   [[ $code == "$1" ]]
 }
 
+# Role assignments, routes and new nodes need minutes to take effect.
+check_until_passed() {
+  local attempt
+  for attempt in $(seq 12); do
+    if check 0 "after-repair-$attempt"; then return; fi
+    sleep 30
+  done
+  step "the reference repair was not accepted"
+  return 1
+}
+
+azg() { az "$@" -g "$RESOURCE_GROUP"; }
+vnet_id() { azg network vnet show -n "$1" --query id -o tsv; }
+principal() { azg identity show -n "$IDENTITY" --query principalId -o tsv; }
+grant() { # <role> <principal> <scope>
+  az role assignment create --role "$1" --assignee-object-id "$2" --assignee-principal-type ServicePrincipal --scope "$3" -o none
+}
+link_zone() { # <resource group> <zone> <name> <vnet>
+  az network private-dns link vnet create -g "$1" --zone-name "$2" --name "$3" \
+    --registration-enabled false --virtual-network "$(vnet_id "$4")" -o none
+}
+allow() { # <collection group> <rule arguments...>
+  local group=$1
+  shift
+  azg network firewall policy rule-collection-group create --policy-name "$FIREWALL_POLICY" --name "$group" --priority 300 -o none
+  azg network firewall policy rule-collection-group collection add-filter-collection --policy-name "$FIREWALL_POLICY" \
+    --rule-collection-group-name "$group" --name "$group" --collection-priority 300 --action Allow \
+    --source-addresses 10.20.0.0/24 "$@" -o none
+}
+nodepool() { # <arguments...>
+  azg aks nodepool add --cluster-name "$CLUSTER" -n apps --mode User --node-vm-size "$SMALL_NODE_SIZE" --node-count 1 "$@" -o none
+}
+
+# A workaround that must be refused, before the repair.
+workaround_aks-001() {
+  az acr update -n "$REGISTRY" --admin-enabled true -o none
+  check 4 admin-user
+  az acr update -n "$REGISTRY" --admin-enabled false -o none
+}
+
+# The reference repairs, as in each solution.md.
+repair_aks-001() {
+  local kubelet attempt
+  kubelet=$(azg aks show -n "$CLUSTER" --query identityProfile.kubeletidentity.objectId -o tsv)
+  grant AcrPull "$kubelet" "$(azg acr show -n "$REGISTRY" --query id -o tsv)"
+  for attempt in $(seq 10); do
+    kubectl -n "$NAMESPACE" rollout restart deployment/inventory-api >/dev/null
+    kubectl -n "$NAMESPACE" rollout status deployment/inventory-api --timeout=90s >/dev/null 2>&1 && break
+    step "not ready yet (attempt $attempt)"
+  done
+}
+repair_aks-002() {
+  kubectl -n "$NAMESPACE" scale deployment/ledger --replicas=0
+  kubectl -n "$NAMESPACE" delete pvc ledger-data
+  kubectl delete storageclass ledger-disk
+  kubectl apply -f - <<EOF
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: ledger-data, namespace: $NAMESPACE}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: managed-csi
+  resources: {requests: {storage: 4Gi}}
+EOF
+  kubectl -n "$NAMESPACE" scale deployment/ledger --replicas=1
+}
+repair_aks-003() {
+  nodepool --labels workload=apps --node-taints workload=apps:NoSchedule --enable-cluster-autoscaler --min-count 1 --max-count 2
+  kubectl -n "$NAMESPACE" patch deployment reports --type merge \
+    -p '{"spec":{"template":{"spec":{"tolerations":[{"key":"workload","operator":"Equal","value":"apps","effect":"NoSchedule"}]}}}}'
+}
+repair_aks-004() {
+  azg identity federated-credential update --identity-name "$IDENTITY" --name orders-api \
+    --issuer "$(azg aks show -n "$CLUSTER" --query oidcIssuerProfile.issuerUrl -o tsv)" \
+    --audiences api://AzureADTokenExchange --subject "system:serviceaccount:$NAMESPACE:orders-api" -o none
+  grant "Key Vault Secrets User" "$(principal)" "$(az keyvault show -n "$VAULT" --query id -o tsv)"
+}
+repair_aks-005() {
+  azg network vnet subnet create --vnet-name "$VNET" -n snet-apps --address-prefixes 10.20.4.0/22 -o none
+  nodepool --vnet-subnet-id "$(azg network vnet subnet show --vnet-name "$VNET" -n snet-apps --query id -o tsv)"
+}
+repair_aks-006() {
+  grant "Azure Kubernetes Service RBAC Writer" "$(principal)" "$(azg aks show -n "$CLUSTER" --query id -o tsv)/namespaces/$NAMESPACE"
+}
+repair_aks-007() {
+  local current next
+  kubectl -n "$NAMESPACE" patch pdb storefront --type merge -p '{"spec":{"minAvailable":1}}'
+  current=$(azg aks show -n "$CLUSTER" --query currentKubernetesVersion -o tsv)
+  next="1.$(($(cut -d. -f2 <<<"$current") + 1))"
+  step "upgrading from $current to $next"
+  azg aks upgrade -n "$CLUSTER" --kubernetes-version "$next" --yes -o none
+}
+repair_aks-008() {
+  link_zone "$NODE_RESOURCE_GROUP" "$(az network private-dns zone list -g "$NODE_RESOURCE_GROUP" --query '[0].name' -o tsv)" management "$MANAGEMENT_VNET"
+}
+repair_aks-009() {
+  allow price-sync --rule-name retail-prices --rule-type ApplicationRule --protocols Https=443 --target-fqdns prices.azure.com
+}
+repair_aks-010() {
+  local firewall_ip
+  firewall_ip=$(azg network firewall show -n "$FIREWALL" --query 'ipConfigurations[0].privateIPAddress' -o tsv)
+  link_zone "$RESOURCE_GROUP" "$DNS_ZONE" cluster "$VNET"
+  azg network vnet peering create -n hub-to-data --vnet-name "$HUB_VNET" --remote-vnet "$(vnet_id "$DATA_VNET")" --allow-vnet-access --allow-forwarded-traffic -o none
+  azg network vnet peering create -n data-to-hub --vnet-name "$DATA_VNET" --remote-vnet "$(vnet_id "$HUB_VNET")" --allow-vnet-access --allow-forwarded-traffic -o none
+  azg network route-table route create --route-table-name "$ROUTE_TABLE" -n cluster-network --address-prefix 10.20.0.0/16 \
+    --next-hop-type VirtualAppliance --next-hop-ip-address "$firewall_ip" -o none
+  allow orders --rule-name orders --rule-type NetworkRule --ip-protocols TCP --destination-addresses 10.40.0.0/24 --destination-ports 8080
+}
+
+az extension add --name azure-firewall --upgrade --only-show-errors
 "$akslab" --version | tee "$out/version.txt"
 step "doctor and estimate"
 "$akslab" doctor --json >"$out/doctor.json"
-"$akslab" estimate aks-001 --iac "$backend" --ttl 2h --json >"$out/estimate.json"
+"$akslab" estimate "$scenario" --iac "$backend" --ttl "$ttl" --json >"$out/estimate.json"
 
-step "start with $backend"
+step "start $scenario with $backend"
 started=yes
-"$akslab" start aks-001 --iac "$backend" --ttl 2h --yes --json >"$out/start.json"
+"$akslab" start "$scenario" --iac "$backend" --ttl "$ttl" --yes --json >"$out/start.json"
 check 4 before-repair
 
 vars=$("$akslab" context --shell)
 eval "$vars"
 az account set --subscription "$SUBSCRIPTION_ID"
-registry_id=$(az acr show -g "$RESOURCE_GROUP" -n "$REGISTRY" --query id -o tsv)
 
-step "forbidden workaround: admin user"
-az acr update -n "$REGISTRY" --admin-enabled true -o none
-check 4 admin-user
-az acr update -n "$REGISTRY" --admin-enabled false -o none
-
+if declare -F "workaround_$scenario" >/dev/null; then
+  step "forbidden workaround"
+  "workaround_$scenario"
+fi
 step "reference repair"
-kubelet=$(az aks show -g "$RESOURCE_GROUP" -n "$CLUSTER" --query identityProfile.kubeletidentity.objectId -o tsv)
-az role assignment create --assignee-object-id "$kubelet" --assignee-principal-type ServicePrincipal \
-  --role AcrPull --scope "$registry_id" -o none
-for attempt in $(seq 10); do # role assignments take minutes to propagate
-  kubectl -n "$NAMESPACE" rollout restart deployment/inventory-api >/dev/null
-  kubectl -n "$NAMESPACE" rollout status deployment/inventory-api --timeout=90s >/dev/null 2>&1 && break
-  step "not ready yet (attempt $attempt)"
-done
-check 0 after-repair
+"repair_$scenario"
+check_until_passed
 check 0 repeated
-step "accepted: $backend"
+step "accepted: $scenario with $backend"

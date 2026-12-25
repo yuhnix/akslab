@@ -52,7 +52,14 @@ type Spec struct {
 		MinimumSystemNodes int      `yaml:"minimumSystemNodes"`
 		NodeOSDiskSizeGB   int      `yaml:"nodeOsDiskSizeGb"`
 		ApprovedNodeSkus   []string `yaml:"approvedNodeSkus"`
+		// AdditionalNodes counts 2-vCPU machines of the same series on top of the
+		// system nodes: VMs, surge nodes and nodes that the learner adds.
+		AdditionalNodes int `yaml:"additionalNodes"`
+		// KubernetesVersion is "default" (or empty) or "previousMinor".
+		KubernetesVersion string `yaml:"kubernetesVersion"`
 	} `yaml:"prerequisites"`
+	// PrivateCluster means this workstation cannot reach the Kubernetes API.
+	PrivateCluster bool `yaml:"privateCluster"`
 	Infrastructure struct {
 		Terraform string `yaml:"terraform"`
 		Bicep     string `yaml:"bicep"`
@@ -90,7 +97,8 @@ type Workload struct {
 	Replicas       int32  `yaml:"replicas"`
 }
 
-// Image is a trusted, digest-pinned image imported into the session registry.
+// Image is a trusted, digest-pinned image. It is pulled from its source, or from
+// the session registry when an operation imports it there.
 type Image struct {
 	Name       string `yaml:"name"`
 	Source     string `yaml:"source"`
@@ -108,11 +116,39 @@ func (i Image) PrivateRef(loginServer string) string {
 
 // Params holds operation and check parameters; the schema restricts them per type.
 type Params struct {
-	Registry       string `yaml:"registry"`
 	Image          string `yaml:"image"`
 	Manifest       string `yaml:"manifest"`
 	Condition      string `yaml:"condition"`
 	TimeoutSeconds int    `yaml:"timeoutSeconds"`
+
+	// Keys under `resources` in the output contract.
+	Registry       string `yaml:"registry"`
+	Vault          string `yaml:"vault"`
+	Identity       string `yaml:"identity"`
+	VM             string `yaml:"vm"`
+	VNet           string `yaml:"vnet"`
+	Hub            string `yaml:"hub"`
+	Zone           string `yaml:"zone"`
+	Subnet         string `yaml:"subnet"`
+	Firewall       string `yaml:"firewall"`
+	FirewallPolicy string `yaml:"firewallPolicy"`
+
+	Secret            string `yaml:"secret"`
+	Reason            string `yaml:"reason"`
+	Pattern           string `yaml:"pattern"`
+	Label             string `yaml:"label"`
+	Taint             string `yaml:"taint"`
+	MinNodes          int    `yaml:"minNodes"`
+	MaxNodes          int    `yaml:"maxNodes"`
+	FQDN              string `yaml:"fqdn"`
+	Port              int    `yaml:"port"`
+	AllowMoreReplicas bool   `yaml:"allowMoreReplicas"`
+}
+
+// ResourceKeys returns the output resources the parameters refer to.
+func (p Params) ResourceKeys() []string {
+	all := []string{p.Registry, p.Vault, p.Identity, p.VM, p.VNet, p.Hub, p.Zone, p.Subnet, p.Firewall, p.FirewallPolicy}
+	return slices.DeleteFunc(all, func(k string) bool { return k == "" })
 }
 
 // Timeout returns the parameter as a duration.
@@ -201,6 +237,12 @@ func (s *Scenario) validate() error {
 	var errs []error
 	add := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
 
+	needsWorkload := func(kind string) {
+		if strings.HasPrefix(kind, "kubernetes.") && (s.Spec.Workload.Deployment == "" || s.Spec.PrivateCluster) {
+			add("%s needs a workload in a cluster that this workstation can reach", kind)
+		}
+	}
+
 	files := map[string]string{
 		"documents.challenge": s.Spec.Documents.Challenge, "documents.hints": s.Spec.Documents.Hints,
 		"documents.solution": s.Spec.Documents.Solution, "infrastructure.terraform": s.Spec.Infrastructure.Terraform,
@@ -217,8 +259,16 @@ func (s *Scenario) validate() error {
 		if op.Params.Manifest != "" {
 			files[fmt.Sprintf("setup.operations[%d].manifest", n)] = op.Params.Manifest
 		}
-		if op.Params.Image != "" && !images[op.Params.Image] {
+		img, _ := s.Image(op.Params.Image)
+		switch {
+		case op.Params.Image != "" && !images[op.Params.Image]:
 			add("setup operation %d references unknown image %q", n, op.Params.Image)
+		case op.Type == "acr.importImage" && (img.Repository == "" || img.Tag == ""):
+			add("setup operation %d imports image %q, which has no repository and tag", n, op.Params.Image)
+		}
+		needsWorkload(op.Type)
+		if _, err := regexp.Compile(op.Params.Pattern); err != nil {
+			add("setup operation %d: %w", n, err)
 		}
 	}
 	for field, name := range files {
@@ -240,6 +290,7 @@ func (s *Scenario) validate() error {
 			}
 		}
 		seen[c.ID] = true
+		needsWorkload(c.Type)
 		if c.Params.Image != "" && !images[c.Params.Image] {
 			add("check %q references unknown image %q", c.ID, c.Params.Image)
 		}
@@ -249,6 +300,9 @@ func (s *Scenario) validate() error {
 	}
 	if s.Spec.Limits.DefaultTTLMinutes > s.Spec.Limits.MaximumTTLMinutes {
 		add("default lifetime exceeds the maximum")
+	}
+	if n := len(s.Spec.Setup.Operations); s.Spec.Setup.Operations[n-1].Type != "expectInitialState" {
+		add("the last setup operation must prove the starting state")
 	}
 	if hints, err := s.Hints(); err == nil && len(hints) == 0 {
 		add("hints.md has no `## Hint` sections")
@@ -263,6 +317,21 @@ func (s *Scenario) Image(name string) (Image, bool) {
 		return Image{}, false
 	}
 	return s.Spec.Images[i], true
+}
+
+// ManifestFile returns the manifest that setup applies, or "" without a workload.
+func (s *Scenario) ManifestFile() string {
+	for _, op := range s.Spec.Setup.Operations {
+		if op.Params.Manifest != "" {
+			return op.Params.Manifest
+		}
+	}
+	return ""
+}
+
+// Uses reports whether the scenario needs a resource provider.
+func (s *Scenario) Uses(provider string) bool {
+	return slices.Contains(s.Spec.Prerequisites.Providers, provider)
 }
 
 // ReadFile reads a file that belongs to the scenario package.

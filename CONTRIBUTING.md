@@ -33,8 +33,8 @@ This **costs money** and needs an initialized AKSLab with a healthy expiry servi
 
 ```console
 $ make build
-$ AKSLAB_LIVE=yes scripts/live-acceptance.sh terraform
-$ AKSLAB_LIVE=yes scripts/live-acceptance.sh bicep
+$ AKSLAB_LIVE=yes scripts/live-acceptance.sh terraform aks-001
+$ AKSLAB_LIVE=yes scripts/live-acceptance.sh bicep aks-001
 ```
 
 Each run stores sanitized JSON evidence in `evidence/`. Read it before sharing: it

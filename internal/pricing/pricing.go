@@ -25,6 +25,7 @@ const HoursPerMonth = 730
 // Profile lists the billable meters of an infrastructure profile.
 type Profile struct {
 	SchemaVersion int         `yaml:"schemaVersion"`
+	Include       []string    `yaml:"include"` // profiles whose components also apply
 	ID            string      `yaml:"id"`
 	Version       int         `yaml:"version"`
 	Expensive     bool        `yaml:"expensive"`
@@ -59,8 +60,41 @@ type Meter struct {
 	Tier                       string   `yaml:"tier"`
 }
 
-// LoadProfile reads a bundled pricing profile.
+// LoadProfile reads a bundled pricing profile together with the profiles it
+// includes.
 func LoadProfile(assets fs.FS, id string) (*Profile, error) {
+	p, err := readProfile(assets, id)
+	if err != nil {
+		return nil, err
+	}
+	var parts []Component
+	var excluded []string
+	for _, name := range p.Include {
+		part, err := readProfile(assets, name)
+		if err != nil {
+			return nil, err
+		}
+		if len(part.Include) > 0 {
+			return nil, fmt.Errorf("pricing profile %q: %q has includes of its own", id, name)
+		}
+		parts = append(parts, part.Components...)
+		excluded = append(excluded, part.Excluded...)
+		p.Expensive = p.Expensive || part.Expensive
+		p.MarginMinutes = max(p.MarginMinutes, part.MarginMinutes)
+	}
+	p.Components = append(parts, p.Components...)
+	p.Excluded = append(p.Excluded, excluded...)
+	seen := map[string]bool{}
+	for _, c := range p.Components {
+		if seen[c.ID] {
+			return nil, fmt.Errorf("pricing profile %q has component %q twice", id, c.ID)
+		}
+		seen[c.ID] = true
+	}
+	return p, nil
+}
+
+func readProfile(assets fs.FS, id string) (*Profile, error) {
 	raw, err := fs.ReadFile(assets, path.Join("pricing", "profiles", id+".yaml"))
 	if err != nil {
 		return nil, fmt.Errorf("pricing profile %q: %w", id, err)

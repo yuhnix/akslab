@@ -48,7 +48,11 @@ func (e *Engine) Estimate(ctx context.Context, sc *catalog.Scenario, ttl time.Du
 	if err != nil {
 		return nil, err
 	}
-	values := map[string]string{"nodeVmSize": e.vmSize(sc), "nodeCount": strconv.Itoa(sc.Spec.Prerequisites.MinimumSystemNodes)}
+	pre := sc.Spec.Prerequisites
+	values := map[string]string{
+		"nodeVmSize": e.vmSize(sc), "nodeCount": strconv.Itoa(pre.MinimumSystemNodes),
+		"smallVmSize": safety.SmallSize(e.vmSize(sc)), "smallNodeCount": strconv.Itoa(pre.AdditionalNodes),
+	}
 	for k, v := range sc.Spec.Pricing.Assumptions {
 		values[k] = strconv.FormatFloat(v, 'f', -1, 64)
 	}
@@ -94,7 +98,7 @@ func (e *Engine) PrepareStart(ctx context.Context, sc *catalog.Scenario, backend
 	if p.Operator, err = e.Cloud.Whoami(ctx); err != nil {
 		return nil, err
 	}
-	if p.KubernetesVersion, err = e.Cloud.DefaultKubernetesVersion(ctx, p.Location); err != nil {
+	if p.KubernetesVersion, err = e.Cloud.KubernetesVersion(ctx, p.Location, sc.Spec.Prerequisites.KubernetesVersion == "previousMinor"); err != nil {
 		return nil, err
 	}
 	if p.MonthSoFarEUR, err = e.Store.MonthEstimate(e.now()); err != nil {
@@ -212,7 +216,7 @@ func (e *Engine) provision(ctx context.Context, s *session.Session, p *LaunchPla
 	if err != nil {
 		return err
 	}
-	out, err := e.verifyOutputs(ctx, s, raw)
+	out, err := e.verifyOutputs(ctx, s, p.Scenario, raw)
 	if err != nil {
 		return err
 	}
@@ -227,17 +231,21 @@ func (e *Engine) provision(ctx context.Context, s *session.Session, p *LaunchPla
 	if err := e.move(s, session.SettingUp, ""); err != nil {
 		return err
 	}
-	e.step(s, "Waiting for cluster access and nodes")
+	if !p.Scenario.Spec.PrivateCluster {
+		e.step(s, "Waiting for cluster access and nodes")
+	}
 	kube, err := e.connect(ctx, s, p.Scenario, true)
 	if err != nil {
 		return err
 	}
-	nodes, cancel := context.WithTimeout(ctx, 15*time.Minute)
-	defer cancel()
-	if err := kubernetes.WaitForNodes(nodes, kube, p.Scenario.Spec.Prerequisites.MinimumSystemNodes); err != nil {
-		return err
+	if kube != nil {
+		nodes, cancel := context.WithTimeout(ctx, 15*time.Minute)
+		defer cancel()
+		if err := kubernetes.WaitForNodes(nodes, kube, p.Scenario.Spec.Prerequisites.MinimumSystemNodes); err != nil {
+			return err
+		}
 	}
-	if err := fault.Run(ctx, fault.Target{Scenario: p.Scenario, Outputs: *out, Azure: e.Cloud, Kube: kube, Report: func(m string) { e.step(s, "%s", m) }}); err != nil {
+	if err := fault.Run(ctx, fault.Target{Scenario: p.Scenario, Outputs: *out, Azure: e.Cloud, Kube: kube, Location: s.Location, Report: func(m string) { e.step(s, "%s", m) }}); err != nil {
 		return err
 	}
 	ready := e.now().UTC()
@@ -295,7 +303,7 @@ func (e *Engine) request(s *session.Session, p *LaunchPlan) (providers.Request, 
 }
 
 // verifyOutputs trusts nothing a backend reports until Azure confirms it.
-func (e *Engine) verifyOutputs(ctx context.Context, s *session.Session, raw json.RawMessage) (*session.Outputs, error) {
+func (e *Engine) verifyOutputs(ctx context.Context, s *session.Session, sc *catalog.Scenario, raw json.RawMessage) (*session.Outputs, error) {
 	if err := schema.ValidateJSON(schema.Outputs, raw); err != nil {
 		return nil, fmt.Errorf("backend output: %w", err)
 	}
@@ -322,6 +330,8 @@ func (e *Engine) verifyOutputs(ctx context.Context, s *session.Session, raw json
 		return nil, errors.New("backend reported a different kubelet identity than the cluster uses")
 	case !cluster.Properties.DisableLocal:
 		return nil, errors.New("cluster allows local accounts")
+	case cluster.Properties.API.Private != sc.Spec.PrivateCluster:
+		return nil, errors.New("the API server is not exposed as the scenario describes")
 	}
 	if cluster.Properties.SecurityProfile.Defender.SecurityMonitoring.Enabled {
 		e.step(s, "Note: subscription policy enabled Microsoft Defender on this cluster, which is billed separately")
@@ -351,7 +361,8 @@ func (e *Engine) verifyOutputs(ctx context.Context, s *session.Session, raw json
 	return &out, nil
 }
 
-// connect verifies the cluster endpoint against ARM and returns a client.
+// connect verifies the cluster endpoint against ARM and returns a client, or nil
+// for a private cluster, which this workstation cannot reach.
 func (e *Engine) connect(ctx context.Context, s *session.Session, sc *catalog.Scenario, writeKubeconfig bool) (k8s.Interface, error) {
 	cluster, err := e.Cloud.GetCluster(ctx, s.Outputs.AKS.ResourceID)
 	if err != nil {
@@ -361,7 +372,7 @@ func (e *Engine) connect(ctx context.Context, s *session.Session, sc *catalog.Sc
 	if err != nil {
 		return nil, err
 	}
-	ep, err := kubernetes.ParseEndpoint(raw, cluster.Properties.FQDN)
+	ep, err := kubernetes.ParseEndpoint(raw, cluster.APIHost())
 	if err != nil {
 		return nil, err
 	}
@@ -373,6 +384,9 @@ func (e *Engine) connect(ctx context.Context, s *session.Session, sc *catalog.Sc
 		if err := store.WriteFileAtomic(e.Store.KubeconfigPath(s.ID), cfg); err != nil {
 			return nil, err
 		}
+	}
+	if sc.Spec.PrivateCluster {
+		return nil, nil
 	}
 	return e.ConnectKube(ep, e.Cloud.KubernetesToken)
 }

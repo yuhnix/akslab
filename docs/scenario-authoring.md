@@ -13,6 +13,30 @@ manifests/         namespaced objects only
 tests/             what is tested where
 ```
 
+## Building blocks
+
+| Setting in `prerequisites` or `spec` | Effect |
+|---|---|
+| `additionalNodes` | 2-vCPU nodes or VMs that come on top: in the quota check, and in the estimate through `aks-extra-nodes` or `lab-vm` |
+| `kubernetesVersion: previousMinor` | starts one minor version behind |
+| `privateCluster: true` | no connection to Kubernetes; setup and checks use Azure only |
+
+`internal/fault` has the setup operations and starting conditions, `internal/validation`
+the check types, and `schemas/scenario-v1.schema.json` their parameters. A parameter
+such as `identity: identity` names a key under `resources` in the output contract.
+
+Optional modules exist in both languages: `cluster-identity`, `linux-vm` and
+`firewall`. Pricing profiles combine parts with `include`.
+
+Manifests may use `${location}`, `${tenantId}`, `${image.<name>}` and
+`${resource.<key>.<field>}`. Nothing else in the form `${...}` is allowed, so write
+shell variables as `$name`.
+
+An application that proves its own health writes one status line and a readiness probe
+that prints it. The starting condition `podEvent` and the learner both read that line.
+`kubernetes.workloadReady` then compares the Deployment with the original, so it
+cannot be faked by changing the application.
+
 ## Rules
 
 - **Declarative only.** Setup and checks choose from a list of operation types in
@@ -35,8 +59,10 @@ tests/             what is tested where
 
 1. Write the challenge and the solution first.
 2. Build one backend, then the other, and extend `test/contracts`.
-3. Add outcome tests for the untouched state, the reference repair, an alternative
-   repair and every shortcut you can think of.
-4. Run `make check`. The status is now `experimental`.
+3. Add an entry to `internal/validation/scenarios_test.go` with the untouched state,
+   the reference repair, an alternative repair and every shortcut you can think of, and
+   one to `internal/fault/fault_test.go` with states that look similar but are not the
+   intended one. `internal/labtest` simulates the environment.
+4. Add the repair to `scripts/live-acceptance.sh` and run `make check`. The status is now `experimental`.
 5. Run live acceptance for both backends (see `CONTRIBUTING.md`) and compare the
    bill with the estimate. Only then change the status to `validated`.

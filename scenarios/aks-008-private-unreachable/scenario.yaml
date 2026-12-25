@@ -1,0 +1,74 @@
+apiVersion: akslab.io/v1alpha1
+kind: Scenario
+metadata:
+  id: aks-008
+  version: 0.1.0
+  title: Private and Unreachable
+  category: networking
+  difficulty: advanced
+  mode: break-fix
+  status: experimental
+  summary: >-
+    The API server of a new cluster is private, as required. The management VM in the
+    neighbouring network cannot reach it, although the networks are connected.
+spec:
+  estimatedMinutes: 50
+  backends: [terraform, bicep]
+  prerequisites:
+    providers:
+      - Microsoft.ContainerService
+      - Microsoft.Compute
+      - Microsoft.Network
+      - Microsoft.ManagedIdentity
+      - Microsoft.Storage
+    minimumSystemNodes: 1
+    additionalNodes: 1
+    nodeOsDiskSizeGb: 64
+    approvedNodeSkus: [Standard_D4as_v5, Standard_D4as_v6]
+  infrastructure:
+    terraform: terraform
+    bicep: bicep/main.bicep
+    summary: private AKS (Free tier, one system node), a peered management network and a small VM
+  privateCluster: true
+  limits:
+    defaultTtlMinutes: 120
+    maximumTtlMinutes: 240
+    costClass: extended
+  pricing:
+    profile: aks-management-vm
+    assumptions:
+      internetEgressGiB: 1
+      loadBalancerDataGiB: 1
+  setup:
+    operations:
+      - type: expectInitialState
+        params:
+          condition: managementPathBroken
+          vm: managementVm
+          timeoutSeconds: 300
+  validation:
+    checks:
+      - id: api-reachable
+        title: API server reachable from the VM
+        type: azure.vm.reachesApi
+        points: 45
+        required: true
+        params:
+          vm: managementVm
+      - id: dns-linked
+        title: Private DNS answers in the management network
+        type: azure.dns.linked
+        points: 30
+        required: true
+        params:
+          vnet: managementVnet
+      - id: still-private
+        title: API server still private
+        type: azure.aks.private
+        points: 25
+        required: true
+        params: {}
+  documents:
+    challenge: challenge.md
+    hints: hints.md
+    solution: solution.md

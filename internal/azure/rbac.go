@@ -31,6 +31,11 @@ func (p Permissions) Allows(action string) bool {
 	return slices.ContainsFunc(p.Actions, match) && !slices.ContainsFunc(p.NotActions, match)
 }
 
+// AllowsData reports whether a data-plane action is granted.
+func (p Permissions) AllowsData(action string) bool {
+	return Permissions{Actions: p.DataActions, NotActions: p.NotDataActions}.Allows(action)
+}
+
 // matchAction implements Azure RBAC wildcards: "*" matches any run of characters.
 func matchAction(pattern, action string) bool {
 	pattern, action = strings.ToLower(pattern), strings.ToLower(action)
@@ -66,6 +71,22 @@ type Grant struct {
 // Allows reports whether the grant includes a control-plane action.
 func (g Grant) Allows(action string) bool {
 	return slices.ContainsFunc(g.Permissions, func(p Permissions) bool { return p.Allows(action) })
+}
+
+// AllowsData reports whether the grant includes a data-plane action.
+func (g Grant) AllowsData(action string) bool {
+	return slices.ContainsFunc(g.Permissions, func(p Permissions) bool { return p.AllowsData(action) })
+}
+
+// HasDataUnder reports whether the grant includes any data action below a prefix.
+func (g Grant) HasDataUnder(prefix string) bool {
+	prefix = strings.ToLower(prefix)
+	return slices.ContainsFunc(g.Permissions, func(p Permissions) bool {
+		return slices.ContainsFunc(p.DataActions, func(a string) bool {
+			fixed, _, wildcard := strings.Cut(strings.ToLower(a), "*")
+			return strings.HasPrefix(fixed, prefix) || wildcard && strings.HasPrefix(prefix, fixed)
+		})
+	})
 }
 
 const actionAcrPull = "Microsoft.ContainerRegistry/registries/pull/read"

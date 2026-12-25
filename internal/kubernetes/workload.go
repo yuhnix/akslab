@@ -13,6 +13,8 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
+	storagev1 "k8s.io/api/storage/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
@@ -83,7 +85,7 @@ func Render(manifest []byte, values map[string]string) ([]byte, error) {
 }
 
 // Apply creates the objects of a trusted manifest. Only a few kinds are accepted,
-// and only inside the scenario namespace.
+// and only inside the scenario namespace, except for a StorageClass.
 func Apply(ctx context.Context, c kubernetes.Interface, manifest []byte, namespace string) error {
 	objects, err := Decode(manifest, namespace)
 	if err != nil {
@@ -103,6 +105,12 @@ func Apply(ctx context.Context, c kubernetes.Interface, manifest []byte, namespa
 			_, err = c.CoreV1().Services(namespace).Create(ctx, o, metav1.CreateOptions{})
 		case *appsv1.Deployment:
 			_, err = c.AppsV1().Deployments(namespace).Create(ctx, o, metav1.CreateOptions{})
+		case *corev1.PersistentVolumeClaim:
+			_, err = c.CoreV1().PersistentVolumeClaims(namespace).Create(ctx, o, metav1.CreateOptions{})
+		case *policyv1.PodDisruptionBudget:
+			_, err = c.PolicyV1().PodDisruptionBudgets(namespace).Create(ctx, o, metav1.CreateOptions{})
+		case *storagev1.StorageClass:
+			_, err = c.StorageV1().StorageClasses().Create(ctx, o, metav1.CreateOptions{})
 		}
 		if err != nil && !apierrors.IsAlreadyExists(err) {
 			return fmt.Errorf("apply manifest: %w", err)
@@ -136,7 +144,9 @@ func Decode(manifest []byte, namespace string) ([]metav1.Object, error) {
 				return nil, fmt.Errorf("manifest creates namespace %q instead of %q", o.Name, namespace)
 			}
 			out = append(out, o)
-		case *corev1.ServiceAccount, *corev1.ConfigMap, *corev1.Service, *appsv1.Deployment:
+		case *storagev1.StorageClass: // cluster-scoped
+			out = append(out, o)
+		case *corev1.ServiceAccount, *corev1.ConfigMap, *corev1.Service, *corev1.PersistentVolumeClaim, *policyv1.PodDisruptionBudget, *appsv1.Deployment:
 			m := o.(metav1.Object)
 			if m.GetNamespace() != namespace {
 				return nil, fmt.Errorf("manifest object %s/%s is outside namespace %q", kind.Kind, m.GetName(), namespace)

@@ -1,0 +1,39 @@
+# Part: Azure Firewall Basic. It is billed per hour from the moment it exists.
+schemaVersion: 1
+id: firewall-basic
+version: 1
+expensive: true
+# Added to the TTL to cover deletion time after the deadline.
+marginMinutes: 90
+components:
+  - id: firewall
+    title: Azure Firewall Basic
+    mandatory: true
+    meter:
+      region: session
+      serviceName: Azure Firewall
+      skuName: Basic
+      meterName: Basic Deployment
+      unitOfMeasure: 1 Hour
+    quantity: { per: hour, count: "1" }
+  - id: firewall-data
+    title: Azure Firewall data processed
+    mandatory: false
+    meter:
+      region: session
+      serviceName: Azure Firewall
+      skuName: Basic
+      meterName: Basic Data Processed
+      unitOfMeasure: 1 GB
+    quantity: { per: session, count: "${firewallDataGiB}" }
+  - id: firewall-public-ips
+    title: Public IPv4 addresses of the firewall
+    mandatory: true
+    meter:
+      region: session
+      serviceName: Virtual Network
+      productName: IP Addresses
+      meterName: Standard IPv4 Static Public IP
+      unitOfMeasure: 1 Hour
+    quantity: { per: hour, count: "2" }
+excluded: []

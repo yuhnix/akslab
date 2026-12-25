@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -13,6 +15,8 @@ import (
 	"github.com/yuhnix/akslab/internal/catalog"
 	"github.com/yuhnix/akslab/internal/engine"
 	"github.com/yuhnix/akslab/internal/pricing"
+	"github.com/yuhnix/akslab/internal/providers/terraform"
+	"github.com/yuhnix/akslab/internal/safety"
 	"github.com/yuhnix/akslab/internal/session"
 	"github.com/yuhnix/akslab/internal/store"
 	"github.com/yuhnix/akslab/internal/validation"
@@ -34,10 +38,10 @@ func (a *app) listCmd() *cobra.Command {
 				a.printJSON("scenarios", out)
 				return nil
 			}
-			fmt.Fprintf(a.out, "%-8s %-26s %-10s %-10s %-9s %-7s %s\n", "ID", "TITLE", "MODE", "LEVEL", "DURATION", "COST", "STATUS")
+			fmt.Fprintf(a.out, "%-8s %-26s %-10s %-13s %-9s %-11s %s\n", "ID", "TITLE", "MODE", "LEVEL", "DURATION", "COST", "STATUS")
 			for _, s := range cat.List() {
 				m := s.Metadata
-				fmt.Fprintf(a.out, "%-8s %-26s %-10s %-10s %-9s %-7s %s\n", m.ID, m.Title, m.Mode, m.Difficulty, fmt.Sprintf("%d min", s.Spec.EstimatedMinutes), s.Spec.Limits.CostClass, m.Status)
+				fmt.Fprintf(a.out, "%-8s %-26s %-10s %-13s %-9s %-11s %s\n", m.ID, m.Title, m.Mode, m.Difficulty, fmt.Sprintf("%d min", s.Spec.EstimatedMinutes), s.Spec.Limits.CostClass, m.Status)
 			}
 			return nil
 		},
@@ -112,8 +116,9 @@ func (a *app) estimateCmd() *cobra.Command {
 				return err
 			}
 			ttl = ttlOrDefault(e, sc, ttl)
-			if err := e.CheckPolicy(sc, iac, ttl); err != nil {
-				return err
+			refused := e.CheckPolicy(sc, iac, ttl)
+			if refused != nil && !errors.Is(refused, safety.ErrExpensive) {
+				return refused
 			}
 			est, err := e.Estimate(cmd.Context(), sc, ttl)
 			if err != nil {
@@ -124,6 +129,9 @@ func (a *app) estimateCmd() *cobra.Command {
 				return nil
 			}
 			a.printEstimate(est)
+			if refused != nil {
+				fmt.Fprintf(a.err, "\n%s start is %v\n", a.color(yellow, "Note:"), refused)
+			}
 			return nil
 		},
 	}
@@ -195,6 +203,9 @@ func (a *app) launch(cmd *cobra.Command, e *engine.Engine, sc *catalog.Scenario,
 		if f.Severity == engine.Warning {
 			fmt.Fprintf(a.err, "\n%s %s: %s\n", a.color(yellow, "Warning"), f.Check, f.Detail)
 		}
+	}
+	if advised := time.Duration(sc.Spec.Limits.DefaultTTLMinutes) * time.Minute; ttl < advised {
+		fmt.Fprintf(a.err, "\n%s this scenario is designed for a lifetime of %s; choose it with --ttl. It cannot be extended later.\n", a.color(yellow, "Warning"), minutes(advised))
 	}
 	fmt.Fprintf(a.err, `
 Deploying %s with %s
@@ -393,6 +404,14 @@ func (a *app) current() (*engine.Engine, *session.Session, error) {
 	return e, s, err
 }
 
+// variableName turns an output key such as managementVm into MANAGEMENT_VM.
+func variableName(key string) string {
+	if key == "acr" {
+		return "REGISTRY"
+	}
+	return strings.ToUpper(terraform.SnakeCase(key))
+}
+
 func (a *app) contextCmd() *cobra.Command {
 	var shell bool
 	cmd := &cobra.Command{
@@ -411,10 +430,16 @@ func (a *app) contextCmd() *cobra.Command {
 				{"KUBECONFIG", e.Store.KubeconfigPath(s.ID)}, {"SUBSCRIPTION_ID", s.SubscriptionID},
 				{"RESOURCE_GROUP", s.Outputs.ResourceGroupName}, {"NODE_RESOURCE_GROUP", s.Outputs.NodeResourceGroupName}, {"CLUSTER", s.Outputs.AKS.Name},
 			}
-			if acr, ok := s.Outputs.Resources["acr"]; ok {
-				vars = append(vars, [2]string{"REGISTRY", acr.Name})
+			for _, key := range slices.Sorted(maps.Keys(s.Outputs.Resources)) {
+				vars = append(vars, [2]string{variableName(key), s.Outputs.Resources[key].Name})
 			}
-			vars = append(vars, [2]string{"NAMESPACE", sc.Spec.Workload.Namespace})
+			vars = append(vars, [2]string{"LOCATION", s.Location})
+			if ns := sc.Spec.Workload.Namespace; ns != "" {
+				vars = append(vars, [2]string{"NAMESPACE", ns})
+			}
+			if sc.Spec.Prerequisites.AdditionalNodes > 0 {
+				vars = append(vars, [2]string{"SMALL_NODE_SIZE", safety.SmallSize(s.NodeVMSize)})
+			}
 			switch {
 			case a.json:
 				m := map[string]string{}
@@ -431,6 +456,9 @@ func (a *app) contextCmd() *cobra.Command {
 					fmt.Fprintf(a.out, "%-20s %s\n", v[0], v[1])
 				}
 				fmt.Fprintf(a.out, "\nSet these in your shell:  eval \"$(akslab context --shell)\"\nPass the subscription to az:  az aks show --subscription \"$SUBSCRIPTION_ID\" ...\n")
+				if sc.Spec.PrivateCluster {
+					fmt.Fprintln(a.out, "The Kubernetes API of this session is private; kubectl on this computer cannot reach it.")
+				}
 			}
 			return nil
 		},
@@ -464,7 +492,7 @@ func (a *app) hintCmd() *cobra.Command {
 func (a *app) checkCmd() *cobra.Command {
 	return &cobra.Command{
 		Use: "check", Short: "Validate your solution", Args: args(0),
-		Long: "Runs every validation rule against actual Azure and Kubernetes state. It starts\none temporary Pod to test a fresh image pull and removes it afterwards. Nothing is\nrepaired.",
+		Long: "Runs every validation rule against actual Azure and Kubernetes state. Some\nscenarios start one temporary Pod, or run a read-only probe on a session VM.\nNothing is repaired.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			e, s, err := a.current()
 			if err != nil {

@@ -10,6 +10,10 @@ on:
         description: Backend to test
         type: choice
         options: [both, terraform, bicep]
+      scenario:
+        description: Scenario to test (009 and 010 need allowExpensiveProfiles in the configuration)
+        type: choice
+        options: [aks-001, aks-002, aks-003, aks-004, aks-005, aks-006, aks-007, aks-008, aks-009, aks-010]
       confirm:
         description: Type "deploy paid resources" to continue
         required: true
@@ -25,7 +29,7 @@ jobs:
     if: inputs.confirm == 'deploy paid resources' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     environment: azure-integration
-    timeout-minutes: 170
+    timeout-minutes: 230
     strategy:
       max-parallel: 1
       fail-fast: true
@@ -55,7 +59,9 @@ jobs:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-      - run: scripts/live-acceptance.sh ${{ matrix.backend }}
+      - run: scripts/live-acceptance.sh ${{ matrix.backend }} "$SCENARIO"
+        env:
+          SCENARIO: ${{ inputs.scenario }}
       # The federated sign-in may have expired by now, so sign in again and make sure.
       - if: always()
         uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
@@ -70,6 +76,6 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: evidence-${{ matrix.backend }}
+          name: evidence-${{ inputs.scenario }}-${{ matrix.backend }}
           path: evidence/
           retention-days: 90

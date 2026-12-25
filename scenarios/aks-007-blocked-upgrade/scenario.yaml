@@ -1,0 +1,92 @@
+apiVersion: akslab.io/v1alpha1
+kind: Scenario
+metadata:
+  id: aks-007
+  version: 0.1.0
+  title: The Blocked Upgrade
+  category: operations
+  difficulty: intermediate
+  mode: day-2
+  status: experimental
+  summary: >-
+    A cluster has to move to the next Kubernetes version while a shop keeps running.
+    Something will stop the nodes from draining. Find it, fix it and finish the upgrade.
+spec:
+  estimatedMinutes: 75
+  backends: [terraform, bicep]
+  prerequisites:
+    providers:
+      - Microsoft.ContainerService
+      - Microsoft.Compute
+      - Microsoft.Network
+      - Microsoft.ManagedIdentity
+      - Microsoft.Storage
+    minimumSystemNodes: 2
+    additionalNodes: 1
+    kubernetesVersion: previousMinor
+    nodeOsDiskSizeGb: 64
+    approvedNodeSkus: [Standard_D2as_v5, Standard_D2as_v6]
+  infrastructure:
+    terraform: terraform
+    bicep: bicep/main.bicep
+    summary: AKS (Free tier, two small system nodes, plus one surge node during the upgrade)
+  limits:
+    defaultTtlMinutes: 180
+    maximumTtlMinutes: 240
+    costClass: extended
+  pricing:
+    profile: aks-extra-nodes
+    assumptions:
+      internetEgressGiB: 1
+      loadBalancerDataGiB: 1
+  workload:
+    namespace: akslab-app
+    deployment: storefront
+    serviceAccount: storefront
+    replicas: 2
+  images:
+    # Azure Linux base image with a shell and curl; runs without root.
+    - name: app
+      source: mcr.microsoft.com/azurelinux/base/core@sha256:3d80808f5246bec33b0ba1c13c11ae5639fb322520b4781a8ca8e061e3817cf9
+  setup:
+    operations:
+      - type: kubernetes.apply
+        params:
+          manifest: manifests/app.yaml
+      - type: expectInitialState
+        params:
+          condition: disruptionBlocked
+          timeoutSeconds: 600
+  validation:
+    checks:
+      - id: upgraded
+        title: Next minor version everywhere
+        type: azure.aks.upgraded
+        points: 40
+        required: true
+        params: {}
+      - id: cluster-healthy
+        title: Cluster and node pools healthy
+        type: azure.aks.healthy
+        points: 15
+        required: true
+        params: {}
+      - id: disruption-budget
+        title: Protected, but movable
+        type: kubernetes.disruptionBudget
+        points: 25
+        required: true
+        params: {}
+      - id: application-ready
+        title: Application ready
+        type: kubernetes.workloadReady
+        points: 20
+        required: true
+        params:
+          image: app
+          timeoutSeconds: 90
+          allowMoreReplicas: true
+  documents:
+    challenge: challenge.md
+    hints: hints.md
+    solution: solution.md

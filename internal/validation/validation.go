@@ -66,6 +66,8 @@ type AzureReader interface {
 	GetRegistry(ctx context.Context, id string) (*azure.Registry, error)
 	ListRegistryTokens(ctx context.Context, id string) ([]string, error)
 	EffectiveGrants(ctx context.Context, scope, principalID string) (grants []azure.Grant, complete bool, err error)
+	azure.Reader
+	azure.ScriptRunner
 }
 
 // Target is the verified session a check may look at.
@@ -73,7 +75,10 @@ type Target struct {
 	Scenario *catalog.Scenario
 	Outputs  session.Outputs
 	Azure    AzureReader
-	Kube     k8s.Interface
+	Kube     k8s.Interface // nil for a private cluster
+	Location string
+	// KubernetesVersion is the version the session started with.
+	KubernetesVersion string
 }
 
 // verdict is what a check function concludes.
@@ -91,6 +96,31 @@ var checks = map[string]checkFunc{
 	"azure.acr.secureAuthentication": secureAuthentication,
 	"kubernetes.deploymentReady":     deploymentReady,
 	"kubernetes.imagePullProbe":      imagePullProbe,
+
+	"kubernetes.workloadReady":    workloadReady,
+	"kubernetes.placement":        placement,
+	"kubernetes.volumeBound":      volumeBound,
+	"kubernetes.volumeTopology":   volumeTopology,
+	"kubernetes.noStoredSecrets":  noStoredSecrets,
+	"kubernetes.disruptionBudget": disruptionBudget,
+
+	"azure.aks.nodePool":           nodePool,
+	"azure.aks.systemPoolReserved": systemPoolReserved,
+	"azure.aks.subnetHeadroom":     subnetHeadroom,
+	"azure.aks.healthy":            clusterHealthy,
+	"azure.aks.upgraded":           upgraded,
+	"azure.aks.private":            stillPrivate,
+
+	"azure.identity.federation":      federation,
+	"azure.keyvault.leastPrivilege":  vaultLeastPrivilege,
+	"azure.aks.namespaceAccess":      namespaceAccess,
+	"azure.aks.entraOnly":            entraOnly,
+	"azure.vm.reachesApi":            vmReachesAPI,
+	"azure.dns.linked":               dnsLinked,
+	"azure.firewall.applicationRule": applicationRule,
+	"azure.firewall.networkRule":     networkRule,
+	"azure.aks.egressPath":           egressPath,
+	"azure.network.transit":          transit,
 }
 
 // Run executes every check in order. It never repairs anything.
@@ -166,16 +196,8 @@ func fail(feedback string, evidence ...string) (verdict, error) {
 	return verdict{Fail, feedback, evidence}, nil
 }
 
-func (t Target) registry(p catalog.Params) (session.Resource, error) {
-	r, ok := t.Outputs.Resources[p.Registry]
-	if !ok {
-		return r, fmt.Errorf("session has no resource %q", p.Registry)
-	}
-	return r, nil
-}
-
 func (t Target) imageRef(p catalog.Params) (ref, digest string, err error) {
-	reg, err := t.registry(p)
+	reg, err := t.Outputs.Resource(p.Registry)
 	if err != nil {
 		return "", "", err
 	}
