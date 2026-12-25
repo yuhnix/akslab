@@ -50,6 +50,7 @@ type world struct {
 	nodeSurvives  bool // AKS forgets its node group
 	adminEnabled  bool
 	private       bool   // the API server is private
+	unbuilt       bool   // the learner has no cluster yet
 	vmProbe       string // what the management VM reports
 	purgeErr      error
 	reg           *registry.Memory
@@ -88,6 +89,20 @@ func (w *world) KubernetesVersion(_ context.Context, _ string, previousMinor boo
 }
 func (w *world) DefenderForContainers(context.Context) (bool, error) { return true, nil }
 func (w *world) Read(ctx context.Context, path, _ string, out any) error {
+	switch {
+	case strings.HasSuffix(path, "/resourcegroups"):
+		var all []*azure.ResourceGroup
+		for _, g := range w.groups {
+			all = append(all, g)
+		}
+		raw, err := json.Marshal(map[string]any{"value": all})
+		if err != nil {
+			return err
+		}
+		return json.Unmarshal(raw, out)
+	case strings.HasSuffix(path, "/resources"):
+		return nil // an empty group
+	}
 	k, err := w.GetCluster(ctx, path)
 	if err != nil {
 		return err
@@ -167,6 +182,9 @@ func kind(name string) string {
 }
 
 func (w *world) GetCluster(_ context.Context, id string) (*azure.Cluster, error) {
+	if w.unbuilt {
+		return nil, &azure.Error{Status: 404, Code: "ResourceNotFound"}
+	}
 	group := strings.Split(id, "/")[4]
 	raw := fmt.Sprintf(`{"id":%q,"properties":{"provisioningState":"Succeeded","fqdn":%[2]q,"privateFQDN":%[2]q,"nodeResourceGroup":%[3]q,"disableLocalAccounts":true,"apiServerAccessProfile":{"enablePrivateCluster":%[4]t},"identityProfile":{"kubeletidentity":{"objectId":%[5]q}}}}`, id, fqdn, group+"-nodes", w.private, kubelet)
 	var c azure.Cluster

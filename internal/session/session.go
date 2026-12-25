@@ -130,6 +130,22 @@ func (s *Session) Usable() bool {
 	return s.State == Ready || s.State == Checking || s.State == Completed
 }
 
+// StepsDone counts the checks that passed one after another in the last report.
+func (s *Session) StepsDone() int {
+	var rep struct {
+		Checks []struct{ State string }
+	}
+	if len(s.LastReport) == 0 || json.Unmarshal(s.LastReport, &rep) != nil {
+		return 0
+	}
+	for i, c := range rep.Checks {
+		if c.State != "PASS" {
+			return i
+		}
+	}
+	return len(rep.Checks)
+}
+
 // Identity returns the ownership identity shared with the cloud registry.
 func (s *Session) Identity() safety.Identity {
 	return safety.Identity{

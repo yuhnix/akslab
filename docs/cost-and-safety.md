@@ -11,6 +11,10 @@ Some scenarios let you add nodes. The estimate assumes that they run for the who
 session, in the 2-vCPU size that `akslab context` shows as `SMALL_NODE_SIZE`. Larger
 or more nodes than the scenario asks for are not in it.
 
+In the tutorial AKS-014 you create everything yourself. The estimate is for what the steps
+ask, during the whole session; anything larger or extra is not in it. Create nothing
+outside `$RESOURCE_GROUP`, because AKSLab does not remove that.
+
 The estimate is not a quote. It leaves out your discounts, credits and exchange
 rate, traffic above the stated assumptions, and paid plans that your subscription
 applies by itself, such as Microsoft Defender for Containers (`doctor` warns about

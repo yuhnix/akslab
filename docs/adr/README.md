@@ -14,3 +14,4 @@
 | [010](010-learner-access.md) | Learner access | Accepted |
 | [011](011-scenario-building-blocks.md) | Scenario building blocks | Accepted; live proof pending |
 | [012](012-browser-interface.md) | Browser interface | Accepted |
+| [013](013-tutorials.md) | Tutorials | Accepted; live proof pending |

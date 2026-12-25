@@ -16,6 +16,7 @@ import (
 	"github.com/yuhnix/akslab/internal/catalog"
 	"github.com/yuhnix/akslab/internal/kubernetes"
 	"github.com/yuhnix/akslab/internal/manifest"
+	"github.com/yuhnix/akslab/internal/safety"
 	"github.com/yuhnix/akslab/internal/session"
 )
 
@@ -130,6 +131,7 @@ var conditions = map[string]observation{
 	"registryAuthenticationFailure": registryAuthenticationFailure,
 	"podEvent":                      podEvent,
 	"workloadHealthy":               workloadHealthy,
+	"groupEmpty":                    groupEmpty,
 	"disruptionBlocked":             disruptionBlocked,
 	"subnetExhausted":               subnetExhausted,
 	"managementPathBroken":          managementPathBroken,
@@ -203,6 +205,19 @@ func podEvent(ctx context.Context, t Target, p catalog.Params) (bool, string, er
 	w := t.Scenario.Spec.Workload
 	match, last, err := kubernetes.PodEvent(ctx, t.Kube, w.Namespace, w.Deployment, p.Reason, regexp.MustCompile(p.Pattern))
 	return match != "", last, err
+}
+
+// groupEmpty: the learner starts from nothing. A policy that deploys something by
+// itself would spoil that.
+func groupEmpty(ctx context.Context, t Target, _ catalog.Params) (bool, string, error) {
+	found, err := azure.GroupResources(ctx, t.Azure, safety.ResourceGroupID(t.Outputs.SubscriptionID, t.Outputs.ResourceGroupName))
+	if err != nil {
+		return false, "", err
+	}
+	if len(found) > 0 {
+		return false, "", fmt.Errorf("%w: the resource group already contains %s", ErrNotDemonstrated, found[0].Name)
+	}
+	return true, "", nil
 }
 
 // workloadHealthy: nothing is broken. A request starts from a working environment.

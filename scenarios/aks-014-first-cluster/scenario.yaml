@@ -1,0 +1,116 @@
+apiVersion: akslab.io/v1alpha1
+kind: Scenario
+metadata:
+  id: aks-014
+  version: 0.1.0
+  title: Your First Cluster
+  category: operations
+  difficulty: beginner
+  mode: tutorial
+  status: experimental
+  summary: >-
+    A customer has nothing in Azure yet and wants a Kubernetes cluster. Build it from
+    an empty resource group, step by step: network, identity, cluster, access and
+    a first application that you open in your browser.
+spec:
+  estimatedMinutes: 75
+  backends: [manual]
+  startsEmpty: true
+  prerequisites:
+    providers:
+      - Microsoft.ContainerService
+      - Microsoft.Compute
+      - Microsoft.Network
+      - Microsoft.ManagedIdentity
+      - Microsoft.Storage
+    minimumSystemNodes: 1
+    nodeOsDiskSizeGb: 64
+    approvedNodeSkus: [Standard_D4as_v5, Standard_D4as_v6]
+  infrastructure:
+    summary: An empty resource group. You build a network, an identity and AKS (Free tier, one node)
+  limits:
+    defaultTtlMinutes: 180
+    maximumTtlMinutes: 240
+    costClass: basic
+  pricing:
+    # What the learner builds when following the steps, for the whole lifetime.
+    profile: aks-public-address
+    assumptions:
+      internetEgressGiB: 1
+      loadBalancerDataGiB: 1
+  workload:
+    namespace: akslab-app
+    deployment: webshop
+    serviceAccount: default
+    replicas: 2
+  images:
+    # .NET sample web application (MIT), non-root, listens on 8080.
+    - name: app
+      source: mcr.microsoft.com/dotnet/samples@sha256:9628a62d214f693b20697c010ba90288a7b2ba0961ece490526e7a51d5a83877
+  setup:
+    operations:
+      - type: expectInitialState
+        params:
+          condition: groupEmpty
+          timeoutSeconds: 60
+  validation:
+    # Each check completes the step with the same title in steps.md.
+    checks:
+      - id: network
+        title: Lay the network
+        type: azure.network.subnet
+        points: 15
+        required: true
+        params:
+          subnet: subnet
+          cidr: 10.20.0.0/16
+          maxPrefixLength: 24
+      - id: identity
+        title: Give the cluster an identity
+        type: azure.identity.networkAccess
+        points: 15
+        required: true
+        dependsOn: [network]
+        params:
+          identity: identity
+          vnet: vnet
+          subnet: subnet
+      - id: cluster
+        title: Create the cluster
+        type: azure.aks.asOrdered
+        points: 25
+        required: true
+        dependsOn: [identity]
+        params:
+          identity: identity
+          subnet: subnet
+          maxNodes: 1
+      - id: access
+        title: Get access
+        type: kubernetes.access
+        points: 15
+        required: true
+        dependsOn: [cluster]
+        params:
+          minNodes: 1
+      - id: application
+        title: Run the web shop
+        type: kubernetes.deployed
+        points: 15
+        required: true
+        dependsOn: [access]
+        params:
+          image: app
+      - id: online
+        title: Put it online
+        type: kubernetes.reachable
+        points: 15
+        required: true
+        dependsOn: [application]
+        params:
+          port: 80
+  documents:
+    challenge: challenge.md
+    hints: hints.md
+    solution: solution.md
+    steps: steps.md

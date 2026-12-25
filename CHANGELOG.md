@@ -11,6 +11,9 @@ First implementation. Not accepted on live Azure.
 - Cloud-side expiry service with a session registry.
 - Retail estimates in EUR from the Azure Retail Prices API.
 - `akslab web`: an optional browser interface on the loopback address.
+- A tutorial, AKS-014: a customer with nothing in Azure wants a cluster, and the learner
+  builds it step by step from an empty resource group. `destroy` now also waits for node
+  resource groups with a name of the learner's choosing.
 - Customer requests, a new kind of scenario in which nothing is broken: AKS-011 (shared
   storage), AKS-012 (automatic updates in a maintenance window) and AKS-013 (a fixed
   public address for one partner).

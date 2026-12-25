@@ -74,6 +74,9 @@ var wrong = map[string]map[string]func(*labtest.Site){
 	"aks-011": broken,
 	"aks-012": broken,
 	"aks-013": broken,
+	"aks-014": {
+		"not empty": func(s *labtest.Site) { s.Append(labtest.Group+"/resources", "by-policy", nil) },
+	},
 }
 
 func TestInitialStates(t *testing.T) {

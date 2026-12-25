@@ -61,6 +61,9 @@ func (e *Engine) Doctor(ctx context.Context, sc *catalog.Scenario, backends []st
 	}
 	slices.SortFunc(out, func(a, b Finding) int { return strings.Compare(a.Check, b.Check) })
 	for _, b := range backends {
+		if b == catalog.Manual {
+			continue // needs only the tools above
+		}
 		if err := e.Provisioners[b].Preflight(ctx); err != nil {
 			add("backend "+b, Blocker, "", "%v", err)
 		} else {

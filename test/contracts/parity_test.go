@@ -77,7 +77,8 @@ func compile(t *testing.T, file string) template {
 	return out
 }
 
-// scenarioDirs lists the scenario packages, for example "aks-001-acr-auth".
+// scenarioDirs lists the scenario packages that AKSLab deploys, for example
+// "aks-001-acr-auth".
 func scenarioDirs(t *testing.T) []string {
 	t.Helper()
 	entries, err := fs.ReadDir(akslab.Assets, "scenarios")
@@ -86,7 +87,13 @@ func scenarioDirs(t *testing.T) []string {
 	}
 	var out []string
 	for _, e := range entries {
-		out = append(out, e.Name())
+		raw, err := fs.ReadFile(akslab.Assets, "scenarios/"+e.Name()+"/scenario.yaml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(raw), "\n  startsEmpty: true\n") {
+			out = append(out, e.Name())
+		}
 	}
 	return out
 }

@@ -218,8 +218,12 @@ func TestDocumentedVariablesExist(t *testing.T) {
 	for _, sc := range cat.List() {
 		known := map[string]bool{"KUBECONFIG": true, "SUBSCRIPTION_ID": true, "RESOURCE_GROUP": true, "NODE_RESOURCE_GROUP": true, "CLUSTER": true, "LOCATION": true,
 			"NAMESPACE": sc.Spec.Workload.Namespace != "", "SMALL_NODE_SIZE": sc.Spec.Prerequisites.AdditionalNodes > 0}
-		tf, err := sc.ReadFile("terraform/outputs.tf")
-		if err != nil {
+		var tf []byte
+		if sc.Spec.StartsEmpty {
+			for _, name := range []string{"VNET", "SUBNET", "IDENTITY", "NODE_SIZE", "KUBERNETES_VERSION", "AUTHORIZED_IP_RANGES"} {
+				known[name] = true
+			}
+		} else if tf, err = sc.ReadFile("terraform/outputs.tf"); err != nil {
 			t.Fatal(err)
 		}
 		for _, m := range output.FindAllStringSubmatch(string(tf), -1) {
@@ -227,7 +231,12 @@ func TestDocumentedVariablesExist(t *testing.T) {
 		}
 		challenge, _ := sc.Challenge()
 		solution, _ := sc.Solution()
-		for _, text := range []string{challenge, solution} {
+		texts := []string{challenge, solution}
+		steps, _ := sc.Steps()
+		for _, step := range steps {
+			texts = append(texts, step.Text+step.Commands)
+		}
+		for _, text := range texts {
 			for _, m := range set.FindAllStringSubmatch(text, -1) {
 				known[m[1]] = true
 			}

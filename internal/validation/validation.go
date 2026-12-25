@@ -79,6 +79,10 @@ type Target struct {
 	Location string
 	// KubernetesVersion is the version the session started with.
 	KubernetesVersion string
+	// NodeVMSize and AuthorizedIPRanges are what a learner who builds the cluster
+	// was asked to use.
+	NodeVMSize         string
+	AuthorizedIPRanges []string
 }
 
 // verdict is what a check function concludes.
@@ -107,11 +111,17 @@ var checks = map[string]checkFunc{
 	"kubernetes.sharedVolume":   sharedVolume,
 	"kubernetes.volumeRetained": volumeRetained,
 	"kubernetes.sourceRanges":   sourceRanges,
+	"kubernetes.access":         clusterAccess,
+	"kubernetes.deployed":       deployed,
+	"kubernetes.reachable":      reachable,
 
 	"azure.aks.nodePool":           nodePool,
 	"azure.aks.upgradeChannels":    upgradeChannels,
 	"azure.aks.maintenanceWindow":  maintenanceWindow,
 	"azure.network.publicAddress":  publicAddress,
+	"azure.network.subnet":         subnetReady,
+	"azure.identity.networkAccess": networkIdentity,
+	"azure.aks.asOrdered":          clusterAsOrdered,
 	"azure.aks.systemPoolReserved": systemPoolReserved,
 	"azure.aks.subnetHeadroom":     subnetHeadroom,
 	"azure.aks.healthy":            clusterHealthy,
@@ -162,7 +172,10 @@ func runOne(ctx context.Context, t Target, c catalog.Check, states map[string]St
 	fn, ok := checks[c.Type]
 	var v verdict
 	err := fmt.Errorf("no implementation for check type %q", c.Type)
-	if ok {
+	switch {
+	case ok && t.Kube == nil && strings.HasPrefix(c.Type, "kubernetes."):
+		err = errors.New("there is no connection to the cluster")
+	case ok:
 		v, err = fn(ctx, t, c.Params)
 	}
 	if err != nil {

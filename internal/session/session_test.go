@@ -49,3 +49,14 @@ func TestExpiry(t *testing.T) {
 		t.Fatal("expiry boundary")
 	}
 }
+
+func TestStepsDone(t *testing.T) {
+	for report, want := range map[string]int{
+		``: 0, `{"checks":[{"state":"FAIL"},{"state":"SKIPPED"}]}`: 0, `{"checks":[{"state":"PASS"},{"state":"FAIL"},{"state":"PASS"}]}`: 1,
+		`{"checks":[{"state":"PASS"},{"state":"PASS"}]}`: 2, `broken`: 0,
+	} {
+		if got := (&Session{LastReport: []byte(report)}).StepsDone(); got != want {
+			t.Errorf("%s: %d, want %d", report, got, want)
+		}
+	}
+}

@@ -297,8 +297,14 @@ type AgentPool struct {
 
 // Cluster is the inspected state of an AKS cluster.
 type Cluster struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	SKU  struct {
+		Tier string `json:"tier"`
+	} `json:"sku"`
+	Identity struct {
+		UserAssigned map[string]struct{} `json:"userAssignedIdentities"`
+	} `json:"identity"`
 	Properties struct {
 		ProvisioningState string `json:"provisioningState"`
 		Version           string `json:"currentKubernetesVersion"`
@@ -313,9 +319,10 @@ type Cluster struct {
 			IssuerURL string `json:"issuerURL"`
 		} `json:"oidcIssuerProfile"`
 		API struct {
-			Private            bool  `json:"enablePrivateCluster"`
-			PublicFQDN         *bool `json:"enablePrivateClusterPublicFQDN"`
-			RunCommandDisabled bool  `json:"disableRunCommand"`
+			Private            bool     `json:"enablePrivateCluster"`
+			PublicFQDN         *bool    `json:"enablePrivateClusterPublicFQDN"`
+			RunCommandDisabled bool     `json:"disableRunCommand"`
+			AuthorizedIPRanges []string `json:"authorizedIPRanges"`
 		} `json:"apiServerAccessProfile"`
 		Network struct {
 			PluginMode   string `json:"networkPluginMode"`
@@ -338,6 +345,16 @@ type Cluster struct {
 			} `json:"defender"`
 		} `json:"securityProfile"`
 	} `json:"properties"`
+}
+
+// UsesIdentity reports whether the control plane runs as a user-assigned identity.
+func (k *Cluster) UsesIdentity(id string) bool {
+	for used := range k.Identity.UserAssigned {
+		if strings.EqualFold(used, id) {
+			return true
+		}
+	}
+	return false
 }
 
 // APIHost is the name clients use to reach the Kubernetes API.

@@ -60,6 +60,9 @@ type Spec struct {
 	} `yaml:"prerequisites"`
 	// PrivateCluster means this workstation cannot reach the Kubernetes API.
 	PrivateCluster bool `yaml:"privateCluster"`
+	// StartsEmpty means AKSLab creates only the resource group, and the learner the
+	// cluster in it. No backend is involved.
+	StartsEmpty    bool `yaml:"startsEmpty"`
 	Infrastructure struct {
 		Terraform string `yaml:"terraform"`
 		Bicep     string `yaml:"bicep"`
@@ -86,6 +89,7 @@ type Spec struct {
 		Challenge string `yaml:"challenge"`
 		Hints     string `yaml:"hints"`
 		Solution  string `yaml:"solution"`
+		Steps     string `yaml:"steps"`
 	} `yaml:"documents"`
 }
 
@@ -153,6 +157,7 @@ type Params struct {
 	Start             string `yaml:"start"`
 	UTCOffset         string `yaml:"utcOffset"`
 	Hours             int    `yaml:"hours"`
+	MaxPrefixLength   int    `yaml:"maxPrefixLength"`
 }
 
 // ResourceKeys returns the output resources the parameters refer to.
@@ -255,8 +260,22 @@ func (s *Scenario) validate() error {
 
 	files := map[string]string{
 		"documents.challenge": s.Spec.Documents.Challenge, "documents.hints": s.Spec.Documents.Hints,
-		"documents.solution": s.Spec.Documents.Solution, "infrastructure.terraform": s.Spec.Infrastructure.Terraform,
-		"infrastructure.bicep": s.Spec.Infrastructure.Bicep,
+		"documents.solution": s.Spec.Documents.Solution,
+	}
+	module := s.Spec.Infrastructure
+	if s.Spec.StartsEmpty {
+		if !slices.Equal(s.Spec.Backends, []string{Manual}) || module.Terraform+module.Bicep != "" {
+			add("a scenario that starts empty has only the backend %q and no modules", Manual)
+		}
+	} else {
+		// Without parity between both backends a scenario is not publishable.
+		if len(s.Spec.Backends) != 2 || slices.Contains(s.Spec.Backends, Manual) || module.Terraform == "" || module.Bicep == "" {
+			add("both backends and their modules are mandatory")
+		}
+		files["infrastructure.terraform"], files["infrastructure.bicep"] = module.Terraform, module.Bicep
+	}
+	if s.Spec.Documents.Steps != "" {
+		files["documents.steps"] = s.Spec.Documents.Steps
 	}
 	images := map[string]bool{}
 	for _, i := range s.Spec.Images {
@@ -317,7 +336,61 @@ func (s *Scenario) validate() error {
 	if hints, err := s.Hints(); err == nil && len(hints) == 0 {
 		add("hints.md has no `## Hint` sections")
 	}
+	if steps, err := s.Steps(); err != nil {
+		add("steps: %w", err)
+	} else if len(steps) > 0 {
+		var titles, checks []string
+		for _, step := range steps {
+			titles = append(titles, step.Title)
+		}
+		for _, c := range s.Spec.Validation.Checks {
+			checks = append(checks, c.Title)
+		}
+		if !slices.Equal(titles, checks) {
+			add("the steps %q must have the titles and order of the checks %q", titles, checks)
+		}
+	}
 	return errors.Join(errs...)
+}
+
+// Manual is the backend of a scenario in which the learner creates the cluster.
+const Manual = "manual"
+
+// Step is one part of a tutorial. The check with the same title completes it.
+type Step struct {
+	Title    string
+	Text     string
+	Commands string // one way to do it, shown on request
+}
+
+var stepHeading = regexp.MustCompile(`(?m)^## (.+)$`)
+
+// Steps returns the steps of a tutorial in order, or nothing for other scenarios.
+func (s *Scenario) Steps() ([]Step, error) {
+	if s.Spec.Documents.Steps == "" {
+		return nil, nil
+	}
+	doc, err := s.document(s.Spec.Documents.Steps)
+	if err != nil {
+		return nil, err
+	}
+	starts := stepHeading.FindAllStringSubmatchIndex(doc, -1)
+	var out []Step
+	for i, at := range starts {
+		end := len(doc)
+		if i+1 < len(starts) {
+			end = starts[i+1][0]
+		}
+		text, commands, found := strings.Cut(doc[at[1]:end], "\n### Commands\n")
+		if !found {
+			return nil, fmt.Errorf("step %q has no commands", doc[at[2]:at[3]])
+		}
+		out = append(out, Step{Title: doc[at[2]:at[3]], Text: strings.TrimSpace(text), Commands: strings.TrimSpace(commands)})
+	}
+	if len(out) == 0 {
+		return nil, errors.New("no steps found")
+	}
+	return out, nil
 }
 
 // Image returns a declared image by name.

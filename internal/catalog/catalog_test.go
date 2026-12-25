@@ -55,6 +55,9 @@ func TestNoSpoilers(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, s := range c.List() {
+		if s.Metadata.Mode == "tutorial" {
+			continue // explains everything
+		}
 		if len(spoilers[s.Metadata.ID]) == 0 {
 			t.Errorf("%s has no list of spoilers", s.Metadata.ID)
 		}
@@ -71,8 +74,12 @@ func TestNoSpoilers(t *testing.T) {
 
 func bundle(t *testing.T, mutate func(yaml string) string) fstest.MapFS {
 	t.Helper()
+	return bundleOf(t, "scenarios/aks-001-acr-auth", mutate)
+}
+
+func bundleOf(t *testing.T, dir string, mutate func(yaml string) string) fstest.MapFS {
+	t.Helper()
 	out := fstest.MapFS{}
-	const dir = "scenarios/aks-001-acr-auth"
 	_ = fs.WalkDir(akslab.Assets, dir, func(p string, d fs.DirEntry, _ error) error {
 		if !d.IsDir() {
 			raw, _ := fs.ReadFile(akslab.Assets, p)
@@ -135,5 +142,35 @@ func TestSymlinksAreRejected(t *testing.T) {
 	}
 	if _, err := Load(os.DirFS(root)); err == nil {
 		t.Fatal("symlink accepted")
+	}
+}
+
+func TestTutorial(t *testing.T) {
+	c, err := Load(akslab.Assets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := c.Get("aks-014")
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps, err := s.Steps()
+	if err != nil || len(steps) != 6 || !strings.HasPrefix(steps[0].Commands, "```bash") || strings.Contains(steps[0].Text, "```") {
+		t.Fatalf("%v %+v", err, steps)
+	}
+	if img, _ := s.Image("app"); !strings.Contains(steps[4].Commands, "image: "+img.Source+"\n") {
+		t.Error("the steps use another image than the check")
+	}
+	for name, r := range map[string][2]string{
+		"title without a step": {"title: Get access", "title: Get in"},
+		"with a backend":       {"backends: [manual]", "backends: [terraform, bicep]"},
+		"not empty":            {"  startsEmpty: true\n", ""},
+		"missing steps":        {"steps: steps.md", "steps: other.md"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := Load(bundleOf(t, s.Dir, func(y string) string { return strings.Replace(y, r[0], r[1], 1) })); err == nil {
+				t.Fatal("accepted")
+			}
+		})
 	}
 }

@@ -10,6 +10,7 @@ hints.md           sections "## Hint 1", "## Hint 2", ... from vague to specific
 solution.md        cause, repair, why the shortcuts are wrong
 terraform/ bicep/  same resources, same inputs, one output named akslab
 manifests/         namespaced objects only
+steps.md           only for a tutorial: see below
 tests/             what is tested where
 ```
 
@@ -20,6 +21,7 @@ tests/             what is tested where
 | `additionalNodes` | 2-vCPU nodes or VMs that come on top: in the quota check, and in the estimate through `aks-extra-nodes` or `lab-vm` |
 | `kubernetesVersion: previousMinor` | starts one minor version behind |
 | `privateCluster: true` | no connection to Kubernetes; setup and checks use Azure only |
+| `startsEmpty: true` | only the resource group exists; `backends: [manual]`, no modules |
 
 `internal/fault` has the setup operations and starting conditions, `internal/validation`
 the check types, and `schemas/scenario-v1.schema.json` their parameters. A parameter
@@ -36,6 +38,15 @@ An application that proves its own health writes one status line and a readiness
 that prints it. The starting condition `podEvent` and the learner both read that line.
 `kubernetes.workloadReady` then compares the Deployment with the original, so it
 cannot be faked by changing the application.
+
+## Tutorials
+
+A tutorial has mode `tutorial` and `documents.steps`. Each check needs a section
+`## <check title>` in `steps.md`, in the same order: first the explanation, then
+`### Commands` with one way to do it. Let every check depend on the previous one. Failure
+messages may say exactly what is missing. `TestTutorial` and the exercises in
+`internal/validation` use the manifests from `steps.md`, so the text cannot drift from
+the checks.
 
 ## Rules
 

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 
+	k8s "k8s.io/client-go/kubernetes"
+
 	"github.com/yuhnix/akslab/internal/catalog"
 	"github.com/yuhnix/akslab/internal/schema"
 	"github.com/yuhnix/akslab/internal/session"
@@ -48,14 +50,17 @@ func (e *Engine) Check(ctx context.Context, s *session.Session) (*validation.Rep
 			return nil, err
 		}
 	}
-	kube, err := e.connect(ctx, s, sc, false)
-	if err != nil {
+	var kube k8s.Interface
+	if sc.Spec.StartsEmpty {
+		kube = e.connectBuilt(ctx, s, sc)
+	} else if kube, err = e.connect(ctx, s, sc, false); err != nil {
 		return nil, err
 	}
 	if err := e.move(s, session.Checking, ""); err != nil {
 		return nil, err
 	}
-	rep := validation.Run(ctx, validation.Target{Scenario: sc, Outputs: *s.Outputs, Azure: e.Cloud, Kube: kube, Location: s.Location, KubernetesVersion: s.KubernetesVersion})
+	rep := validation.Run(ctx, validation.Target{Scenario: sc, Outputs: *s.Outputs, Azure: e.Cloud, Kube: kube, Location: s.Location, KubernetesVersion: s.KubernetesVersion,
+		NodeVMSize: s.NodeVMSize, AuthorizedIPRanges: e.Config.Safety.AuthorizedIPRanges})
 	next := session.Ready
 	if rep.Complete {
 		next = session.Completed

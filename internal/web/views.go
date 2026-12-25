@@ -76,7 +76,16 @@ type activeView struct {
 	Solution   string          `json:"solution,omitempty"`
 	Variables  [][2]string     `json:"variables"`
 	Private    bool            `json:"private"`
+	Steps      []stepView      `json:"steps,omitempty"` // of a tutorial
+	StepsDone  int             `json:"stepsDone"`
 	Events     []store.Event   `json:"events"`
+}
+
+// stepView is one step of a tutorial, as HTML.
+type stepView struct {
+	Title    string `json:"title"`
+	Text     string `json:"text"`
+	Commands string `json:"commands"`
 }
 
 type progress struct {
@@ -192,7 +201,23 @@ func (s *Server) active(x *session.Session) (*activeView, error) {
 		}
 		v.Hints = append(v.Hints, html)
 	}
-	if x.SolutionRevealed {
+	steps, err := sc.Steps()
+	if err != nil {
+		return nil, err
+	}
+	v.StepsDone = x.StepsDone()
+	for _, step := range steps {
+		html := stepView{Title: step.Title}
+		if html.Text, err = render(step.Text); err != nil {
+			return nil, err
+		}
+		if html.Commands, err = render(step.Commands); err != nil {
+			return nil, err
+		}
+		v.Steps = append(v.Steps, html)
+	}
+	// A tutorial has nothing to give away.
+	if x.SolutionRevealed || len(steps) > 0 {
 		if text, err = sc.Solution(); err != nil {
 			return nil, err
 		}

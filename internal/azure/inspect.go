@@ -8,8 +8,11 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/yuhnix/akslab/internal/safety"
 )
 
 // API versions of resources that are only inspected.
@@ -423,4 +426,27 @@ type PublicAddress struct {
 // PublicAddresses lists the public IP addresses in a resource group.
 func PublicAddresses(ctx context.Context, r Reader, groupID string) ([]PublicAddress, error) {
 	return readList[PublicAddress](ctx, r, groupID+"/providers/Microsoft.Network/publicIPAddresses", apiNetwork)
+}
+
+// IdentityPrincipal returns the object ID of a user-assigned identity.
+func IdentityPrincipal(ctx context.Context, r Reader, id string) (string, error) {
+	var out struct {
+		Properties struct {
+			PrincipalID string `json:"principalId"`
+		} `json:"properties"`
+	}
+	err := r.Read(ctx, id, apiIdentity, &out)
+	return out.Properties.PrincipalID, err
+}
+
+// ManagedGroups lists the resource groups that a service manages for a resource
+// below scope, such as the node resource groups of its clusters.
+func ManagedGroups(ctx context.Context, r Reader, subscriptionID, scope string) ([]ResourceGroup, error) {
+	all, err := readList[ResourceGroup](ctx, r, "/subscriptions/"+subscriptionID+"/resourcegroups", apiResources)
+	return slices.DeleteFunc(all, func(g ResourceGroup) bool { return !safety.InScope(g.ManagedBy, scope) }), err
+}
+
+// GroupResources lists everything in a resource group.
+func GroupResources(ctx context.Context, r Reader, groupID string) ([]GenericResource, error) {
+	return readList[GenericResource](ctx, r, groupID+"/resources", apiResources)
 }

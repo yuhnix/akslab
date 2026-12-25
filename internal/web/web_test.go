@@ -406,3 +406,25 @@ func TestStoppingWaitsForCleanup(t *testing.T) {
 		t.Errorf("%v, calls %v", err, h.lab.calls)
 	}
 }
+
+func TestTutorialShowsItsSteps(t *testing.T) {
+	h := newHarness(t)
+	sc, err := h.lab.cat.Get("aks-014")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.lab.begin(sc)
+	s := h.state().Session
+	if len(s.Steps) != 6 || s.StepsDone != 0 || !strings.Contains(s.Steps[0].Commands, "<pre>") || s.Solution == "" {
+		t.Fatalf("%+v", s)
+	}
+	h.want(200, "/api/check", aSession)
+	if s = h.settle().Session; s.StepsDone != 1 {
+		t.Errorf("%d steps done", s.StepsDone)
+	}
+	aks002, _ := h.lab.cat.Get("aks-002")
+	h.lab.begin(aks002)
+	if s = h.state().Session; len(s.Steps) != 0 {
+		t.Error("another scenario has steps")
+	}
+}

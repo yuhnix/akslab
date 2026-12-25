@@ -3,17 +3,17 @@
 # real AKS cluster in the enrolled subscription for one to two hours.
 #
 # Usage: AKSLAB_LIVE=yes scripts/live-acceptance.sh terraform|bicep [aks-001 ... aks-013]
+#        AKSLAB_LIVE=yes scripts/live-acceptance.sh manual aks-014
 #
 # Needs an initialized AKSLab configuration with a healthy expiry service. The cost
 # limits of that configuration apply; this script never overrides them. Destruction
 # always runs, and the cloud-side expiry is the safety net if it cannot.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-usage="usage: live-acceptance.sh terraform|bicep [aks-NNN]"
+usage="usage: live-acceptance.sh terraform|bicep [aks-NNN], or: manual aks-014"
 backend=${1:?$usage}
 scenario=${2:-aks-001}
-[[ $backend == terraform || $backend == bicep ]] || { echo "unknown backend: $backend" >&2; exit 2; }
-[[ $scenario =~ ^aks-0(0[1-9]|1[0-3])$ ]] || { echo "$usage" >&2; exit 2; }
+[[ $backend:$scenario =~ ^(terraform|bicep):aks-0(0[1-9]|1[0-3])$|^manual:aks-014$ ]] || { echo "$usage" >&2; exit 2; }
 [[ ${AKSLAB_LIVE:-} == yes ]] || { echo "refusing: set AKSLAB_LIVE=yes to approve a paid deployment" >&2; exit 3; }
 
 akslab=${AKSLAB_BIN:-bin/akslab}
@@ -21,7 +21,7 @@ out=evidence/$scenario-$backend-$(date -u +%Y%m%dT%H%M%SZ)
 mkdir -p "$out"
 started=no
 case $scenario in
-aks-007 | aks-010) ttl=3h ;;
+aks-007 | aks-010 | aks-014) ttl=3h ;;
 *) ttl=2h ;;
 esac
 
@@ -210,6 +210,24 @@ spec:
   selector: {app.kubernetes.io/name: price-feed}
   ports: [{name: http, port: 80, targetPort: http}]
 EOF
+}
+
+# Runs the commands of the tutorial exactly as documented. Needs a signed-in user.
+steps() { # <first step> <last step>
+  awk -v from="$1" -v to="$2" '/^## /{n++} /^```bash/{on=1; next} /^```/{on=0} on && n>=from && n<=to' \
+    scenarios/aks-014-first-cluster/steps.md | grep -v ' -w ' >"$out/steps-$1.sh"
+  bash -euo pipefail "$out/steps-$1.sh" >>"$out/commands.txt" 2>&1
+}
+repair_aks-014() {
+  local attempt
+  steps 1 3
+  steps 4 4 || step "no access yet"
+  for attempt in $(seq 20); do
+    kubectl get nodes >/dev/null 2>&1 && break
+    step "waiting for the role (attempt $attempt)"
+    sleep 30
+  done
+  steps 5 6
 }
 
 az extension add --name azure-firewall --upgrade --only-show-errors

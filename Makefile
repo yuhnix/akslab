@@ -1,7 +1,7 @@
 VERSION ?= 0.1.0-dev
 LDFLAGS := -s -w -X github.com/yuhnix/akslab/internal/version.Version=$(VERSION)
 BICEP   ?= $(shell command -v bicep || echo $(HOME)/.azure/bin/bicep)
-SCENARIOS := $(sort $(patsubst scenarios/%/scenario.yaml,%,$(wildcard scenarios/*/scenario.yaml)))
+SCENARIOS := $(sort $(patsubst scenarios/%/terraform/main.tf,%,$(wildcard scenarios/*/terraform/main.tf)))
 AZURITE := mcr.microsoft.com/azure-storage/azurite:3.35.0
 DOCKER  ?= docker
 

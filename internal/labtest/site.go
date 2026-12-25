@@ -150,6 +150,12 @@ func (s *Site) SetPools(pools ...Object) { s.Cluster()["agentPoolProfiles"] = po
 // Cluster returns the mutable properties of the cluster.
 func (s *Site) Cluster() Object { return s.Properties(ClusterID) }
 
+// PutFull stores an ARM document with fields next to its properties.
+func (s *Site) PutFull(id string, properties, more Object) {
+	s.Put(id, properties)
+	maps.Copy(s.Docs[strings.ToLower(id)].(Object), more)
+}
+
 // Properties returns the mutable properties of an ARM document.
 func (s *Site) Properties(id string) Object {
 	return s.Docs[strings.ToLower(id)].(Object)["properties"].(Object)
@@ -188,6 +194,9 @@ func (s *Site) azureBaseline() {
 	s.Put(nodes, Object{"addressPrefix": "10.20.0.0/24"})
 
 	switch s.Scenario.Metadata.ID {
+	case "aks-014": // nothing exists yet
+		s.Docs = map[string]any{}
+		s.Clear(Group + "/resources")
 	case "aks-003":
 		s.SetPools(Pool("system", "System", 1, Object{"nodeTaints": List{"CriticalAddonsOnly=true:NoSchedule"}}))
 	case "aks-004":

@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/yuhnix/akslab/internal/azure"
+	"github.com/yuhnix/akslab/internal/catalog"
 	"github.com/yuhnix/akslab/internal/config"
 	"github.com/yuhnix/akslab/internal/engine"
 	"github.com/yuhnix/akslab/internal/safety"
@@ -113,7 +114,7 @@ func (a *app) doctorCmd() *cobra.Command {
 			}
 			backends := sc.Spec.Backends
 			if iac != "" {
-				if err := knownBackend(iac); err != nil {
+				if iac, err = backendFor(sc, iac); err != nil {
 					return err
 				}
 				backends = []string{iac}
@@ -152,6 +153,14 @@ func (a *app) printFindings(findings []engine.Finding) {
 			fmt.Fprintf(a.out, "%-8s %-34s fix: %s\n", "", "", f.Remedy)
 		}
 	}
+}
+
+// backendFor checks the chosen backend. A scenario without one needs no choice.
+func backendFor(sc *catalog.Scenario, iac string) (string, error) {
+	if sc.Spec.StartsEmpty {
+		return catalog.Manual, nil
+	}
+	return iac, knownBackend(iac)
 }
 
 func knownBackend(iac string) error {

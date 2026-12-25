@@ -104,15 +104,15 @@ func (a *app) estimateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use: "estimate <id>", Short: "Estimate the retail cost of a session", Args: args(1),
 		RunE: func(cmd *cobra.Command, in []string) error {
-			if err := knownBackend(iac); err != nil {
-				return err
-			}
 			e, err := a.newEngine(a)
 			if err != nil {
 				return err
 			}
 			sc, err := e.Catalog.Get(in[0])
 			if err != nil {
+				return err
+			}
+			if iac, err = backendFor(sc, iac); err != nil {
 				return err
 			}
 			ttl = ttlOrDefault(e, sc, ttl)
@@ -170,9 +170,6 @@ func (a *app) startCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use: "start <id>", Short: "Deploy a scenario after showing its cost", Args: args(1),
 		RunE: func(cmd *cobra.Command, in []string) error {
-			if err := knownBackend(iac); err != nil {
-				return err
-			}
 			e, err := a.newEngine(a)
 			if err != nil {
 				return err
@@ -181,10 +178,13 @@ func (a *app) startCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if iac, err = backendFor(sc, iac); err != nil {
+				return err
+			}
 			return a.launch(cmd, e, sc, iac, ttlOrDefault(e, sc, ttl), yes, acceptCost)
 		},
 	}
-	cmd.Flags().StringVar(&iac, "iac", "", "backend: terraform or bicep (required)")
+	cmd.Flags().StringVar(&iac, "iac", "", "backend: terraform or bicep (required, except for a tutorial)")
 	cmd.Flags().DurationVar(&ttl, "ttl", 0, "session lifetime, for example 2h; it cannot be extended")
 	cmd.Flags().BoolVar(&yes, "yes", false, "approve the deployment without a prompt")
 	cmd.Flags().BoolVar(&acceptCost, "accept-cost", false, "approve an estimate above your configured limits")
@@ -228,7 +228,11 @@ Deploying %s with %s
 			return err
 		}
 	}
-	if err := a.confirm(yes, "Create these billable resources?", "yes"); err != nil {
+	question := "Create these billable resources?"
+	if sc.Spec.StartsEmpty {
+		question = "AKSLab creates only an empty resource group. The estimate is for what you build in it. Start?"
+	}
+	if err := a.confirm(yes, question, "yes"); err != nil {
 		return err
 	}
 	s, err := e.Start(cmd.Context(), p)
@@ -371,7 +375,7 @@ func (a *app) printSession(v sessionView) {
 
 func (a *app) challengeCmd() *cobra.Command {
 	return &cobra.Command{
-		Use: "challenge", Short: "Show the active scenario's ticket", Args: args(0),
+		Use: "challenge", Short: "Show the ticket, and the current step of a tutorial", Args: args(0),
 		RunE: func(*cobra.Command, []string) error {
 			e, s, err := a.current()
 			if err != nil {
@@ -384,6 +388,13 @@ func (a *app) challengeCmd() *cobra.Command {
 			text, err := sc.Challenge()
 			if err != nil {
 				return err
+			}
+			steps, err := sc.Steps()
+			if err != nil {
+				return err
+			}
+			if n := s.StepsDone(); n < len(steps) {
+				text += fmt.Sprintf("\n# Step %d of %d: %s\n\n%s\n\n## One way to do it\n\n%s\n", n+1, len(steps), steps[n].Title, steps[n].Text, steps[n].Commands)
 			}
 			if a.json {
 				a.printJSON("challenge", map[string]string{"scenario": sc.Metadata.ID, "markdown": text})
@@ -428,6 +439,10 @@ func contextVars(e *engine.Engine, s *session.Session) ([][2]string, error) {
 	vars = append(vars, [2]string{"LOCATION", s.Location})
 	if ns := sc.Spec.Workload.Namespace; ns != "" {
 		vars = append(vars, [2]string{"NAMESPACE", ns})
+	}
+	if sc.Spec.StartsEmpty {
+		vars = append(vars, [2]string{"NODE_SIZE", s.NodeVMSize}, [2]string{"KUBERNETES_VERSION", s.KubernetesVersion},
+			[2]string{"AUTHORIZED_IP_RANGES", strings.Join(e.Config.Safety.AuthorizedIPRanges, ",")})
 	}
 	if sc.Spec.Prerequisites.AdditionalNodes > 0 {
 		vars = append(vars, [2]string{"SMALL_NODE_SIZE", safety.SmallSize(s.NodeVMSize)})

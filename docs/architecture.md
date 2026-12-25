@@ -52,7 +52,8 @@ names derived from the session ID, matching `akslab-*` tags with the session's n
 and, for the node group, `managedBy` pointing to a cluster in the session group. The
 janitor additionally needs its role on that specific group.
 
-`DESTROYED` is written only after Azure answers 404 for both groups.
+The CLI writes `DESTROYED` only after Azure answers 404 for both groups and lists no other
+group that a cluster of the session manages.
 
 A key vault stays recoverable for seven days after its group is gone. `destroy` and
 `cleanup` purge it, but only if its former ID lies in the session group. The janitor
@@ -63,6 +64,12 @@ does not: its role covers the session group alone. The vault then disappears by 
 A private cluster has no address that the workstation can reach. For such a scenario
 the engine never connects to Kubernetes. Setup and checks read Azure, and look from
 inside with a fixed probe script on a session VM (Azure Run Command).
+
+## Tutorials
+
+With `startsEmpty`, step 5 is left to the learner. The engine fixes the names, proves that
+the group is empty and hands over. A check connects to the cluster only if it exists, and
+then also authorizes the janitor on the node group. See [ADR-013](adr/013-tutorials.md).
 
 ## Contract between the backends
 

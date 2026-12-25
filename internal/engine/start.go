@@ -61,7 +61,7 @@ func (e *Engine) Estimate(ctx context.Context, sc *catalog.Scenario, ttl time.Du
 
 // CheckPolicy validates a launch against the local safety settings.
 func (e *Engine) CheckPolicy(sc *catalog.Scenario, backend string, ttl time.Duration) error {
-	if !slices.Contains(sc.Spec.Backends, backend) || e.Provisioners[backend] == nil {
+	if !slices.Contains(sc.Spec.Backends, backend) || e.Provisioners[backend] == nil && !sc.Spec.StartsEmpty {
 		return fmt.Errorf("backend %q is not available; choose %s", backend, strings.Join(sc.Spec.Backends, " or "))
 	}
 	profile, err := pricing.LoadProfile(e.Assets, sc.Spec.Pricing.Profile)
@@ -198,6 +198,10 @@ func (e *Engine) provision(ctx context.Context, s *session.Session, p *LaunchPla
 		return err
 	}
 
+	if p.Scenario.Spec.StartsEmpty {
+		return e.handOver(ctx, s, p)
+	}
+
 	req, err := e.request(s, p)
 	if err != nil {
 		return err
@@ -245,7 +249,73 @@ func (e *Engine) provision(ctx context.Context, s *session.Session, p *LaunchPla
 			return err
 		}
 	}
-	if err := fault.Run(ctx, fault.Target{Scenario: p.Scenario, Outputs: *out, Azure: e.Cloud, Kube: kube, Location: s.Location, Report: func(m string) { e.step(s, "%s", m) }}); err != nil {
+	return e.setUp(ctx, s, p.Scenario, kube)
+}
+
+// handOver ends the setup of a scenario in which the learner builds the cluster.
+// The names are fixed beforehand, so that every later step and check knows them.
+func (e *Engine) handOver(ctx context.Context, s *session.Session, p *LaunchPlan) error {
+	id, prefix := s.Identity(), safety.NamePrefix(s.ID)
+	group := safety.ResourceGroupID(s.SubscriptionID, id.ResourceGroupName)
+	resource := func(kind, name string) session.Resource {
+		return session.Resource{ResourceID: group + "/providers/" + kind + "/" + name, Name: name}
+	}
+	vnet := resource("Microsoft.Network/virtualNetworks", "vnet-"+prefix)
+	cluster := resource("Microsoft.ContainerService/managedClusters", "aks-"+prefix)
+	s.Outputs = &session.Outputs{
+		SchemaVersion: 1, SessionID: s.ID, SubscriptionID: s.SubscriptionID, TenantID: s.TenantID,
+		ResourceGroupName: id.ResourceGroupName, NodeResourceGroupName: id.NodeResourceGroupName,
+		AKS: session.AKS{ResourceID: cluster.ResourceID, Name: cluster.Name},
+		Resources: map[string]session.Resource{
+			"vnet": vnet, "subnet": {ResourceID: vnet.ResourceID + "/subnets/snet-nodes", Name: "snet-nodes"},
+			"identity": resource("Microsoft.ManagedIdentity/userAssignedIdentities", "id-aks-"+prefix),
+		},
+	}
+	if err := e.updateRegistry(ctx, s.ID, func(r *registry.Record) { r.Phase, r.ClusterID = registry.Active, cluster.ResourceID }); err != nil {
+		return err
+	}
+	if err := e.move(s, session.SettingUp, ""); err != nil {
+		return err
+	}
+	return e.setUp(ctx, s, p.Scenario, nil)
+}
+
+// connectBuilt connects to a cluster the learner may have built. Without a usable
+// one it returns nil: the checks then explain what is missing.
+func (e *Engine) connectBuilt(ctx context.Context, s *session.Session, sc *catalog.Scenario) k8s.Interface {
+	cluster, err := e.Cloud.GetCluster(ctx, s.Outputs.AKS.ResourceID)
+	if err != nil || cluster.Properties.ProvisioningState == "Creating" {
+		return nil
+	}
+	// As for any other session, the expiry service must be able to remove the node
+	// group if AKS leaves it behind.
+	id := s.Identity()
+	kubelet := cluster.Properties.IdentityProfile["kubeletidentity"].ObjectID
+	if kubelet != "" && kubelet != s.Outputs.AKS.KubeletObjectID && strings.EqualFold(cluster.Properties.NodeResourceGroup, id.NodeResourceGroupName) {
+		group, err := e.Cloud.GetResourceGroup(ctx, id.NodeResourceGroupName)
+		if err == nil {
+			err = id.VerifyNodeGroup(group.Name, group.ManagedBy)
+		}
+		if err == nil {
+			err = e.authorizeJanitor(ctx, id.NodeResourceGroupName, s.Nonce)
+		}
+		if err != nil {
+			e.step(s, "The node resource group could not be registered yet: %v", err)
+		} else {
+			s.Outputs.AKS.KubeletObjectID = kubelet
+		}
+	}
+	kube, err := e.connect(ctx, s, sc, false)
+	if err != nil {
+		e.step(s, "No connection to the cluster: %v", err)
+		return nil
+	}
+	return kube
+}
+
+// setUp prepares the exercise and hands it to the learner.
+func (e *Engine) setUp(ctx context.Context, s *session.Session, sc *catalog.Scenario, kube k8s.Interface) error {
+	if err := fault.Run(ctx, fault.Target{Scenario: sc, Outputs: *s.Outputs, Azure: e.Cloud, Kube: kube, Location: s.Location, Report: func(m string) { e.step(s, "%s", m) }}); err != nil {
 		return err
 	}
 	ready := e.now().UTC()

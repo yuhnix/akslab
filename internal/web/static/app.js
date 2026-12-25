@@ -15,7 +15,10 @@ let shown = '';          // the state that is on screen
 let selected = null;     // scenario ID in the catalogue
 let choice = {};         // backend and minutes per scenario
 let prices = {};         // estimates by scenario and lifetime
-let tab = 'ticket';
+let tab = '';            // empty: the most useful one
+let step = null;         // the tutorial step on screen; null: the first unfinished one
+let checked = null;      // the step the user had checked last
+const opened = new Set(); // steps whose commands are shown
 let dismissed = null;    // a job error the user closed
 
 /** Creates an element. Text always becomes a text node, never markup. */
@@ -57,7 +60,8 @@ function duration(minutes) {
   const hours = Math.floor(minutes / 60), rest = Math.round(minutes % 60);
   return [hours && hours + ' h', (rest || !hours) && rest + ' min'].filter(Boolean).join(' ');
 }
-const kinds = { 'break-fix': 'Incident', build: 'Build', 'day-2': 'Day 2', request: 'Customer request' };
+const kinds = { 'break-fix': 'Incident', build: 'Build', 'day-2': 'Day 2', request: 'Customer request', tutorial: 'Tutorial' };
+const backends = { terraform: 'Terraform', bicep: 'Bicep', manual: 'you, step by step' };
 const scenario = (id) => catalog.scenarios.find((s) => s.id === id);
 const busy = () => Boolean(state.job && state.job.running);
 
@@ -91,7 +95,10 @@ let timer;
 async function refresh() {
   clearTimeout(timer);
   try {
-    catalog = catalog || await call('GET', 'catalog');
+    if (!catalog) {
+      catalog = await call('GET', 'catalog');
+      catalog.scenarios.sort((a, b) => (b.mode === 'tutorial') - (a.mode === 'tutorial')); // the place to begin
+    }
     state = await call('GET', 'state');
     const next = JSON.stringify(state);
     if (next !== shown) {
@@ -119,6 +126,7 @@ function draw() {
       h('button', { type: 'button', onclick: () => { dismissed = job.error; draw(); } }, 'Dismiss'))));
   }
   if (job && job.running) dismissed = null;
+  if (!state.session) checked = step = null;
   if (state.session) parts.push(...sessionPage(state.session));
   else if (job && job.running) parts.push(workingPage(job));
   else if (state.plan) parts.push(reviewPage(state.plan));
@@ -137,7 +145,7 @@ function browsePage() {
       const p = state.progress[s.id];
       return h('li', {}, h('button', { type: 'button', id: s.id, 'aria-current': String(s.id === selected), onclick: () => { selected = s.id; draw(); } },
         h('strong', {}, s.title),
-        h('small', {}, `${s.id.toUpperCase()}, ${s.difficulty}`),
+        h('small', {}, `${s.id.toUpperCase()}, ${s.mode === 'tutorial' ? 'tutorial' : s.difficulty}`),
         p && h('span', { class: 'score ' + (p.best === 100 ? 'good' : 'muted') }, p.best === 100 ? '✓ 100' : p.best ? String(p.best) : 'tried')));
     }))),
     detail(scenario(selected)));
@@ -165,11 +173,11 @@ function detail(s) {
     h('dl', { class: 'facts' },
       h('dt', {}, 'Exercise'), h('dd', {}, `${kinds[s.mode]}, ${s.category}, ${s.difficulty}`),
       h('dt', {}, 'Working time'), h('dd', {}, `about ${s.minutes} minutes`),
-      h('dt', {}, 'Deploys'), h('dd', {}, s.infrastructure),
+      h('dt', {}, s.mode === 'tutorial' ? 'You start with' : 'Deploys'), h('dd', {}, s.infrastructure),
       h('dt', {}, 'Estimate'), price,
       h('dt', {}, 'Status'), h('dd', {}, s.status === 'experimental' ? 'experimental: not yet accepted on live Azure' : s.status)),
     h('div', { class: 'choices' },
-      select('Deploy with', 'backend', s.backends.map((b) => [b, b === 'bicep' ? 'Bicep' : 'Terraform']), c.backend, (v) => { c.backend = v; }),
+      s.backends.length > 1 && select('Deploy with', 'backend', s.backends.map((b) => [b, backends[b]]), c.backend, (v) => { c.backend = v; }),
       select('Lifetime (cannot be extended)', 'minutes', steps.map((m) => [m, duration(m) + (m === s.defaultTtl ? ' (advised)' : '')]), c.minutes, (v) => { c.minutes = Number(v); })),
     refused,
     h('div', { class: 'actions' }, review, h('span', { class: 'muted' }, 'Nothing is created before you approve the price.')));
@@ -193,17 +201,19 @@ function workingPage(job) {
 
 function reviewPage(p) {
   const over = p.overSessionLimit || p.overMonthlyBudget;
+  const manual = p.backend === 'manual';
   const start = h('button', { type: 'button', class: 'primary', id: 'start', disabled: over,
-    onclick: () => { tab = 'ticket'; act('start', { plan: p.id, acceptCost: over }); } }, 'Create these billable resources');
+    onclick: () => { tab = 'ticket'; step = checked = null; opened.clear(); act('start', { plan: p.id, acceptCost: over }); } }, manual ? 'Start the tutorial' : 'Create these billable resources');
   const e = p.estimate;
   return h('section', { class: 'panel' },
     h('h2', {}, 'Review: ' + scenario(p.scenario).title),
     h('dl', { class: 'facts' },
       h('dt', {}, 'Subscription'), h('dd', {}, p.subscription),
       h('dt', {}, 'Region'), h('dd', {}, `${p.location}, Kubernetes ${p.kubernetesVersion}`),
-      h('dt', {}, 'Deploy with'), h('dd', {}, p.backend === 'bicep' ? 'Bicep' : 'Terraform'),
+      h('dt', {}, 'Built by'), h('dd', {}, backends[p.backend]),
       h('dt', {}, 'Lifetime'), h('dd', {}, `${duration(p.minutes)}, then automatic deletion within about an hour`),
       h('dt', {}, 'This month so far'), h('dd', {}, euro(p.monthSoFarEur) + ' (estimated)')),
+    manual && h('p', {}, 'AKSLab creates only an empty resource group, which is free. The table shows the cost of what you build in it, as if it existed for the whole lifetime.'),
     p.warnings.map((w) => h('p', { class: 'notice warn' }, w)),
     h('div', { class: 'scroll' }, h('table', {},
       h('thead', {}, h('tr', {}, h('th', {}, 'Component'), h('th', { class: 'num' }, 'Quantity'), h('th', { class: 'num' }, 'Cost'))),
@@ -225,11 +235,15 @@ function sessionPage(s) {
   const job = state.job;
   const running = busy() ? job : null;
   const starting = running && running.kind === 'start';
-  const tabs = s.usable
+  const tutorial = Boolean(s.steps);
+  const tabs = tutorial
+    ? [['ticket', 'Assignment'], ['steps', `Steps ${s.stepsDone}/${s.steps.length}`], ['access', 'Access'], ['hints', `Hints ${s.hints.length}/${s.hintsTotal}`], ['solution', 'Overview'], ['activity', 'Activity']]
+    : s.usable
     ? [['ticket', 'Ticket'], ['access', 'Access'], ['hints', `Hints ${s.hints.length}/${s.hintsTotal}`], ['result', 'Result'], ['solution', 'Solution'], ['activity', 'Activity']]
     : [['activity', 'Activity']];
-  const current = tabs.some(([id]) => id === tab) ? tab : tabs[0][0];
-  const panels = { ticket: () => prose(s.ticket), access: () => accessPanel(s), hints: () => hintsPanel(s), result: () => resultPanel(s), solution: () => solutionPanel(s), activity: () => activityPanel(s) };
+  const usual = tutorial && s.report ? 'steps' : tabs[0][0];
+  const current = tabs.some(([id]) => id === tab) ? tab : usual;
+  const panels = { ticket: () => ticketPanel(s), steps: () => stepsPanel(s), access: () => accessPanel(s), hints: () => hintsPanel(s), result: () => resultPanel(s), solution: () => solutionPanel(s), activity: () => activityPanel(s) };
   const id = s.id;
   return [
     h('div', { class: 'session-head' },
@@ -238,14 +252,14 @@ function sessionPage(s) {
         h('p', { 'aria-live': 'polite' }, h('span', { class: s.state === 'COMPLETED' ? 'good' : /FAILED|PENDING/.test(s.state) ? 'bad' : '' }, states[s.state] || s.state), ', ',
           h('span', { class: 'left', id: 'left' }), h('span', { class: 'muted' }, `, estimate ${euro(s.estimateEur)}`))),
       h('div', { class: 'actions' },
-        s.usable && h('button', { type: 'button', class: 'primary', id: 'check', disabled: busy(), onclick: () => { tab = 'result'; act('check', { session: id }); } }, 'Check my solution'),
+        s.usable && !tutorial && h('button', { type: 'button', class: 'primary', id: 'check', disabled: busy(), onclick: () => { tab = 'result'; act('check', { session: id }); } }, 'Check my solution'),
         starting
           ? h('button', { type: 'button', class: 'danger', id: 'cancel', onclick: () => confirm('Cancel the start?', 'AKSLab stops the deployment and removes what was already created. That takes a few minutes.', 'Cancel and remove', () => act('cancel')) }, 'Cancel start')
           : h('button', { type: 'button', class: 'danger', id: 'destroy', disabled: busy(), onclick: () => confirm('Destroy this session?', `This deletes ${s.resourceGroups.join(' and ')}, with everything in them.`, 'Destroy', () => { tab = 'activity'; act('destroy', { session: id }); }) }, 'Destroy'))),
     running && h('p', { class: 'working', 'aria-live': 'polite' }, running.messages.at(-1) || jobNames[running.kind] + ' is running'),
     s.expired && !running && h('p', { class: 'notice warn' }, 'The lifetime has passed. The expiry service removes this lab; Destroy does it now and confirms the result.'),
     s.state === 'CLEANUP_PENDING' && !running && h('p', { class: 'notice bad' }, 'Azure has not finished the removal, so costs may continue. Destroy again; the expiry service also keeps trying.'),
-    s.state === 'COMPLETED' && !running && h('p', { class: 'notice good' }, 'All checks passed. Destroy the session to stop the costs.'),
+    s.state === 'COMPLETED' && !running && h('p', { class: 'notice good' }, (tutorial ? 'All steps are done: you built a working cluster. ' : 'All checks passed. ') + 'Destroy the session to stop the costs.'),
     h('div', { class: 'tabs', role: 'tablist', onkeydown: arrows }, tabs.map(([tid, label]) => h('button', { type: 'button', role: 'tab', id: 'tab-' + tid, 'aria-controls': 'panel', 'aria-selected': String(tid === current),
       tabindex: tid === current ? '0' : '-1', onclick: () => { tab = tid; draw(); } }, label))),
     h('section', { class: 'panel', role: 'tabpanel', id: 'panel', 'aria-labelledby': 'tab-' + current }, panels[current]()),
@@ -259,6 +273,49 @@ function arrows(e) {
   const next = all[(all.indexOf(document.activeElement) + step + all.length) % all.length];
   next.focus();
   next.click();
+}
+
+function ticketPanel(s) {
+  const el = prose(s.ticket);
+  if (s.steps) el.append(h('div', { class: 'actions' }, h('button', { type: 'button', class: 'primary', id: 'to-steps', onclick: () => { tab = 'steps'; draw(); } }, s.stepsDone ? 'Continue with the steps' : 'Go to step 1')));
+  return el;
+}
+
+/** One tutorial step at a time, next to the list of all steps. */
+function stepsPanel(s) {
+  const last = s.steps.length - 1;
+  const n = Math.min(step ?? s.stepsDone, last);
+  const at = s.steps[n];
+  const go = (to) => { step = to; draw(); window.scrollTo(0, 0); };
+  const commands = h('details', { open: opened.has(n), ontoggle: (e) => { if (e.target.open) opened.add(n); else opened.delete(n); } },
+    h('summary', { id: 'commands' }, 'Show the commands'), prose(at.commands));
+  return h('div', { class: 'steps' },
+    h('nav', { 'aria-label': 'Steps' }, h('ol', {}, s.steps.map((x, i) => {
+      const done = i < s.stepsDone;
+      return h('li', {}, h('button', { type: 'button', id: 'step-' + i, 'aria-current': i === n ? 'step' : null, onclick: () => go(i) },
+        h('span', { class: 'mark' + (done ? ' good' : ''), 'aria-hidden': 'true' }, done ? '✓' : String(i + 1)), h('span', {}, x.title, done && h('span', { class: 'hidden' }, ' (done)'))));
+    }))),
+    h('div', { class: 'step' },
+      h('p', { class: 'muted' }, `Step ${n + 1} of ${s.steps.length}`),
+      h('h2', {}, at.title),
+      prose(at.text),
+      commands,
+      stepResult(s, n),
+      h('div', { class: 'actions' },
+        h('button', { type: 'button', class: n < s.stepsDone ? '' : 'primary', id: 'check', disabled: busy(), onclick: () => { step = checked = n; act('check', { session: s.id }); } }, n < s.stepsDone ? 'Check again' : 'Check this step'),
+        n < s.stepsDone && n < last && h('button', { type: 'button', class: 'primary', id: 'next', onclick: () => go(n + 1) }, `Next: ${s.steps[n + 1].title}`))));
+}
+
+/** What the last check said, only about a step that is done or that was asked for. */
+function stepResult(s, n) {
+  if (!s.report || busy()) return null;
+  const about = checked === n ? Math.min(n, s.stepsDone) : n; // an earlier step may be undone
+  const c = s.report.checks[about];
+  if (c.state !== 'PASS' && checked !== n) return null;
+  const tone = { PASS: 'good', FAIL: 'bad' }[c.state] || 'warn';
+  return h('div', { class: 'notice ' + tone, role: 'status' },
+    h('strong', {}, c.state === 'PASS' ? 'Done. ' : about < n ? `Step ${about + 1} is not finished. ` : 'Not yet. '), c.feedback,
+    c.evidence && h('ul', {}, c.evidence.map((x) => h('li', {}, x))));
 }
 
 function accessPanel(s) {
@@ -301,7 +358,7 @@ function solutionPanel(s) {
 
 function activityPanel(s) {
   return h('div', {},
-    h('p', { class: 'muted' }, `Session ${s.id}, deployed with ${s.backend === 'bicep' ? 'Bicep' : 'Terraform'}`, s.reason && '. ' + s.reason),
+    h('p', { class: 'muted' }, `Session ${s.id}, built by ${backends[s.backend]}`, s.reason && '. ' + s.reason),
     h('ol', { class: 'log' }, s.events.map((e) => h('li', {}, h('time', { datetime: e.time }, clock(e.time)), e.message))),
     h('div', { class: 'actions' }, h('button', { type: 'button', id: 'refresh', disabled: busy(), onclick: () => act('refresh', { session: s.id }) }, 'Compare with the cloud')));
 }

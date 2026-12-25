@@ -78,6 +78,16 @@ tfoot td { border: 0; } tfoot tr:last-child { font-weight: 700; }
 .checks > li { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr) auto; gap: 0 1rem; padding: .8rem 0; border-top: 1px solid var(--line); }
 .checks .state { font-weight: 700; font-size: .875rem; line-height: 1.7; }
 .checks p { margin: .15rem 0 0; } .checks ul { margin: .25rem 0 0; padding-left: 1.1rem; color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
+.steps { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 2rem; align-items: start; }
+.steps ol { list-style: none; margin: 0; padding: 0; }
+.steps nav button { display: grid; grid-template-columns: 1.75rem 1fr; gap: .5rem; width: 100%; text-align: left; border-color: transparent; background: none; padding: .5rem .6rem; }
+.steps nav button[aria-current=step] { border-color: var(--accent); font-weight: 600; }
+.mark { color: var(--muted); font-variant-numeric: tabular-nums; text-align: center; } .mark.good { color: var(--good); font-weight: 700; }
+.step { max-width: 48rem; } .step > .muted { margin: 0; }
+.step .notice ul { margin: .4rem 0 0; padding-left: 1.1rem; }
+details { margin: 1.25rem 0; } summary { cursor: pointer; padding: .4rem 0; color: var(--accent); font-weight: 600; }
+.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
 .score-total { font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; margin: 0; }
 .log { list-style: none; margin: 1rem 0 0; padding: 0; font-size: .925rem; }
 .log li { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); padding: .2rem 0; overflow-wrap: anywhere; }
@@ -88,7 +98,7 @@ tfoot td { border: 0; } tfoot tr:last-child { font-weight: 700; }
 dialog { width: min(32rem, calc(100vw - 2rem)); border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); padding: 1.5rem; }
 dialog::backdrop { background: rgb(0 0 0 / .5); }
 @media (max-width: 52rem) {
-  .browse { grid-template-columns: minmax(0, 1fr); }
+  .browse, .steps { grid-template-columns: minmax(0, 1fr); }
   .panel { padding: 1rem; }
   .tabs { flex-wrap: nowrap; overflow-x: auto; }
   .tabs button { flex: none; margin-bottom: 0 !important; }

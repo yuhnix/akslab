@@ -13,10 +13,17 @@ import (
 	policyv1 "k8s.io/api/policy/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	storagev1 "k8s.io/api/storage/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/intstr"
+	k8stesting "k8s.io/client-go/testing"
 
+	"github.com/yuhnix/akslab/internal/azure"
+	"github.com/yuhnix/akslab/internal/catalog"
+	"github.com/yuhnix/akslab/internal/kubernetes"
 	"github.com/yuhnix/akslab/internal/labtest"
 )
 
@@ -273,7 +280,84 @@ func publish(name, address string, edit func(*corev1.Service), ranges ...string)
 	}
 }
 
+const nodeSize = "Standard_D4as_v5"
+
+func subnet(prefix string) change {
+	return func(_ *testing.T, s *site) {
+		s.Put(s.Outputs.Resources["subnet"].ResourceID, object{"addressPrefix": prefix})
+	}
+}
+
+func joinRole(scope string) change {
+	return func(_ *testing.T, s *site) {
+		s.Put(s.Outputs.Resources["identity"].ResourceID, object{"principalId": labtest.Principal})
+		s.Grants = []azure.Grant{labtest.Role("Network Contributor", scope, "Microsoft.Network/*")}
+	}
+}
+
+// ordered creates the cluster as the steps of AKS-014 describe it.
+func ordered(edit func(properties, pool object)) change {
+	return func(_ *testing.T, s *site) {
+		pool := labtest.Pool("nodepool1", "System", 1, object{"vnetSubnetID": s.Outputs.Resources["subnet"].ResourceID, "vmSize": nodeSize})
+		p := object{
+			"provisioningState": "Succeeded", "nodeResourceGroup": s.Outputs.NodeResourceGroupName, "disableLocalAccounts": true,
+			"aadProfile": object{"enableAzureRBAC": true}, "networkProfile": object{"networkPluginMode": "overlay"},
+			"apiServerAccessProfile": object{"authorizedIPRanges": list{"198.51.100.7/32"}}, "agentPoolProfiles": list{pool},
+		}
+		if edit != nil {
+			edit(p, pool)
+		}
+		s.PutFull(labtest.ClusterID, p, object{"sku": object{"tier": "Free"}, "identity": object{"userAssignedIdentities": object{strings.ToUpper(s.Outputs.Resources["identity"].ResourceID): object{}}}})
+	}
+}
+
+func readyNode(t *testing.T, s *site) {
+	n := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "n"}}
+	n.Status.Conditions = []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue}}
+	_, err := s.Kube.CoreV1().Nodes().Create(context.Background(), n, metav1.CreateOptions{})
+	ok(t, err)
+}
+
+// documented applies the manifests of a step exactly as the learner copies them.
+func documented(title string) change {
+	return func(t *testing.T, s *site) {
+		steps, err := s.Scenario.Steps()
+		ok(t, err)
+		i := slices.IndexFunc(steps, func(st catalog.Step) bool { return st.Title == title })
+		_, rest, _ := strings.Cut(steps[i].Commands, "EOF")
+		text, _, found := strings.Cut(rest[strings.Index(rest, "\n")+1:], "\nEOF")
+		if !found {
+			t.Fatalf("step %q has no manifest", title)
+		}
+		ok(t, kubernetes.Apply(context.Background(), s.Kube, []byte(strings.ReplaceAll(text, "$AUTHORIZED_IP_RANGES", "198.51.100.7/32,198.51.100.8/32")), ns))
+	}
+}
+
+func service(edit func(*corev1.Service)) change {
+	return func(t *testing.T, s *site) {
+		api := s.Kube.CoreV1().Services(ns)
+		v, err := api.Get(context.Background(), "webshop", metav1.GetOptions{})
+		ok(t, err)
+		edit(v)
+		_, err = api.Update(context.Background(), v, metav1.UpdateOptions{})
+		ok(t, err)
+	}
+}
+
+func assigned(v *corev1.Service) {
+	v.Status.LoadBalancer.Ingress = []corev1.LoadBalancerIngress{{IP: "20.1.2.3"}}
+}
+
+func readyReplicas(n int32) change {
+	return deployment(func(d *appsv1.Deployment) { d.Status = appsv1.DeploymentStatus{ReadyReplicas: n} })
+}
+
 func exercises() map[string]exercise {
+	container := func(edit func(*corev1.Container)) change {
+		return deployment(func(d *appsv1.Deployment) { edit(&d.Spec.Template.Spec.Containers[0]) })
+	}
+	properties := func(edit func(p object)) change { return ordered(func(p, _ object) { edit(p) }) }
+	inPool := func(key string, value any) change { return ordered(func(_, pool object) { pool[key] = value }) }
 	const partner, address = "203.0.113.0/24", "20.1.2.3"
 	const rwx, retain = corev1.ReadWriteMany, corev1.PersistentVolumeReclaimRetain
 	sunday := weekly("Sunday", 1)
@@ -287,6 +371,50 @@ func exercises() map[string]exercise {
 			route("dataSubnet", "home", home, appliance, labtest.FirewallIP), allow(with(orders, "destinationAddresses", list{dest})), running("system-0"))
 	}
 	return map[string]exercise{
+		"aks-014": {
+			repairs: map[string]change{
+				"reference": then(subnet("10.20.0.0/24"), joinRole(labtest.VNet("aks")), ordered(nil), readyNode,
+					documented("Run the web shop"), readyReplicas(2), documented("Put it online"), service(assigned)),
+				"role on the subnet only": then(subnet("10.20.8.0/22"), joinRole(labtest.VNet("aks")+"/subnets/nodes"), ordered(nil), readyNode,
+					documented("Run the web shop"), readyReplicas(2), documented("Put it online"), service(assigned)),
+			},
+			shortcuts: map[string]shortcut{
+				"range of Services":   {subnet("10.0.1.0/24"), []string{"network"}},
+				"other range":         {subnet("10.21.0.0/24"), []string{"network"}},
+				"tiny subnet":         {subnet("10.20.0.0/28"), []string{"network"}},
+				"role on the group":   {joinRole(labtest.Group), []string{"identity"}},
+				"no role":             {func(_ *testing.T, s *site) { s.Grants = nil }, []string{"identity"}},
+				"still creating":      {properties(func(p object) { p["provisioningState"] = "Creating" }), []string{"cluster"}},
+				"failed":              {properties(func(p object) { p["provisioningState"] = "Failed" }), []string{"cluster"}},
+				"own node group name": {properties(func(p object) { p["nodeResourceGroup"] = "MC_x" }), []string{"cluster"}},
+				"no overlay":          {properties(func(p object) { p["networkProfile"] = object{} }), []string{"cluster"}},
+				"local accounts":      {properties(func(p object) { p["disableLocalAccounts"] = false }), []string{"cluster"}},
+				"no Azure roles":      {properties(func(p object) { p["aadProfile"] = object{} }), []string{"cluster"}},
+				"API for everyone":    {properties(func(p object) { p["apiServerAccessProfile"] = object{} }), []string{"cluster"}},
+				"three nodes":         {inPool("count", 3), []string{"cluster"}},
+				"autoscaler":          {inPool("maxCount", 5), []string{"cluster"}},
+				"larger machine":      {inPool("vmSize", "Standard_D16as_v5"), []string{"cluster"}},
+				"other network":       {inPool("vnetSubnetID", ""), []string{"cluster"}},
+				"paid tier": {func(_ *testing.T, s *site) {
+					s.Docs[strings.ToLower(labtest.ClusterID)].(object)["sku"] = object{"tier": "Standard"}
+				}, []string{"cluster"}},
+				"other identity": {func(_ *testing.T, s *site) {
+					s.Docs[strings.ToLower(labtest.ClusterID)].(object)["identity"] = object{}
+				}, []string{"cluster"}},
+				"node lost": {func(t *testing.T, s *site) {
+					ok(t, s.Kube.CoreV1().Nodes().Delete(context.Background(), "n", metav1.DeleteOptions{}))
+				}, []string{"access"}},
+				"one replica":  {deployment(func(d *appsv1.Deployment) { *d.Spec.Replicas = 1 }), []string{"application"}},
+				"not ready":    {readyReplicas(1), []string{"application"}},
+				"other image":  {container(func(c *corev1.Container) { c.Image = "nginx:latest" }), []string{"application"}},
+				"no probe":     {container(func(c *corev1.Container) { c.ReadinessProbe = nil }), []string{"application"}},
+				"no requests":  {container(func(c *corev1.Container) { c.Resources.Requests = nil }), []string{"application"}},
+				"open to all":  {service(func(v *corev1.Service) { v.Spec.LoadBalancerSourceRanges = nil }), []string{"online"}},
+				"internal":     {service(func(v *corev1.Service) { v.Spec.Type = corev1.ServiceTypeClusterIP }), []string{"online"}},
+				"no address":   {service(func(v *corev1.Service) { v.Status.LoadBalancer.Ingress = nil }), []string{"online"}},
+				"other target": {service(func(v *corev1.Service) { v.Spec.Selector = map[string]string{"app": "x"} }), []string{"online"}},
+			},
+		},
 		"aks-002": {
 			repairs: map[string]change{
 				"reference": then(disk("managed-csi", "disk.csi.azure.com", wait), running("system-0")),
@@ -535,7 +663,8 @@ func evaluate(s *site) (Report, map[string]State) {
 	for i := range s.Scenario.Spec.Validation.Checks {
 		s.Scenario.Spec.Validation.Checks[i].Params.TimeoutSeconds = 0
 	}
-	target := Target{Scenario: s.Scenario, Outputs: s.Outputs, Azure: s, Kube: s.Kube, Location: "westeurope", KubernetesVersion: "1.35.4"}
+	target := Target{Scenario: s.Scenario, Outputs: s.Outputs, Azure: s, Kube: s.Kube, Location: "westeurope", KubernetesVersion: "1.35.4",
+		NodeVMSize: nodeSize, AuthorizedIPRanges: []string{"198.51.100.7/32"}}
 	if s.Scenario.Spec.PrivateCluster {
 		target.Kube = nil
 	}
@@ -547,16 +676,24 @@ func evaluate(s *site) (Report, map[string]State) {
 	return rep, states
 }
 
+// blocked reports whether a check waits for one that did not pass.
+func blocked(c catalog.Check, states map[string]State) bool {
+	return slices.ContainsFunc(c.DependsOn, func(id string) bool { return states[id] != Pass })
+}
+
 func TestScenarios(t *testing.T) {
 	for id, ex := range exercises() {
 		t.Run(id, func(t *testing.T) {
 			t.Run("untouched", func(t *testing.T) {
 				t.Parallel()
-				rep, _ := evaluate(labtest.New(t, id))
-				for _, c := range rep.Checks {
+				s := labtest.New(t, id)
+				rep, states := evaluate(s)
+				for i, c := range rep.Checks {
 					want := Fail
 					if slices.Contains(ex.untouched, c.ID) {
 						want = Pass
+					} else if blocked(s.Scenario.Spec.Validation.Checks[i], states) {
+						want = Skipped
 					}
 					if c.State != want {
 						t.Errorf("%s is %s, want %s: %s %v", c.ID, c.State, want, c.Feedback, c.Evidence)
@@ -584,13 +721,15 @@ func TestScenarios(t *testing.T) {
 					ex.repairs["reference"](t, s)
 					sc.do(t, s)
 					rep, states := evaluate(s)
-					for check, state := range states {
+					for _, check := range s.Scenario.Spec.Validation.Checks {
 						want := Pass
-						if slices.Contains(sc.fails, check) {
+						if slices.Contains(sc.fails, check.ID) {
 							want = Fail
+						} else if blocked(check, states) {
+							want = Skipped
 						}
-						if state != want {
-							t.Errorf("%s is %s, want %s", check, state, want)
+						if states[check.ID] != want {
+							t.Errorf("%s is %s, want %s", check.ID, states[check.ID], want)
 						}
 					}
 					if rep.Complete {
@@ -620,9 +759,26 @@ func TestUnreadableAzureIsNotAVerdict(t *testing.T) {
 		s.Err = errors.New("connection reset")
 		rep, _ := evaluate(s)
 		for i, c := range rep.Checks {
-			if strings.HasPrefix(s.Scenario.Spec.Validation.Checks[i].Type, "azure.") && c.State != Error {
+			// After an error, whatever depends on it is skipped.
+			if spec := s.Scenario.Spec.Validation.Checks[i]; strings.HasPrefix(spec.Type, "azure.") && c.State != Error && (c.State != Skipped || len(spec.DependsOn) == 0) {
 				t.Errorf("%s/%s is %s", id, c.ID, c.State)
 			}
 		}
+	}
+}
+
+// Without permission, or without a connection, the tutorial says what is wrong.
+func TestTutorialAccess(t *testing.T) {
+	s := labtest.New(t, "aks-014")
+	exercises()["aks-014"].repairs["reference"](t, s)
+	s.Kube.PrependReactor("list", "nodes", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "nodes"}, "", errors.New("no role"))
+	})
+	if rep, states := evaluate(s); states["access"] != Fail || !strings.Contains(rep.Checks[3].Feedback, "no permission in it yet") || states["application"] != Skipped {
+		t.Errorf("%+v", rep.Checks[3])
+	}
+	target := Target{Scenario: s.Scenario, Outputs: s.Outputs, Azure: s, NodeVMSize: nodeSize}
+	if rep := Run(context.Background(), target); rep.Checks[2].State != Pass || rep.Checks[3].State != Error {
+		t.Errorf("without a connection: %+v", rep.Checks)
 	}
 }

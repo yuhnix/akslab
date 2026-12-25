@@ -65,6 +65,13 @@ deployment, at a new cost.
 - AKS-009 and AKS-010 need `allowExpensiveProfiles: true` under `safety` in
   `config.yaml`, and the Azure CLI extension `azure-firewall`.
 
+### Build a cluster yourself
+
+AKS-014 starts with an empty resource group. You make the network, identity and cluster,
+and put a web page online, in six steps. No backend is needed: `akslab start aks-014`.
+`akslab check` checks your work, and `akslab challenge` then shows the next step. In the
+browser you see the explanation, commands and result of each step together.
+
 ### In the browser
 
 ```console

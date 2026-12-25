@@ -13,6 +13,7 @@ import (
 	"github.com/yuhnix/akslab/internal/catalog"
 	"github.com/yuhnix/akslab/internal/kubernetes"
 	"github.com/yuhnix/akslab/internal/labtest"
+	"github.com/yuhnix/akslab/internal/registry"
 	"github.com/yuhnix/akslab/internal/safety"
 	"github.com/yuhnix/akslab/internal/session"
 )
@@ -119,5 +120,67 @@ func TestFirewallScenariosNeedPermission(t *testing.T) {
 		}
 		r.Config.Safety.AllowExpensiveProfiles = true
 		r.plan(t, id)
+	}
+}
+
+// In a tutorial the learner builds the cluster. AKSLab starts without one, uses it as
+// soon as it exists and removes everything afterwards.
+func TestLearnerBuildsTheCluster(t *testing.T) {
+	r := newRig(t)
+	r.w.unbuilt = true
+	p, err := r.PrepareStart(bg, r.get(t, "aks-014"), catalog.Manual, 3*time.Hour)
+	if err != nil || p.Estimate.Total <= 0 {
+		t.Fatalf("%v %+v", err, p)
+	}
+	s, err := r.Start(bg, p)
+	if err != nil || s.State != session.Ready || r.record(t, s.ID).Phase != registry.Active {
+		t.Fatalf("%v %s", err, s.State)
+	}
+	if want := []string{"create session group", "authorize janitor on session group"}; !slices.Equal(r.w.order, want) {
+		t.Fatalf("order %v", r.w.order)
+	}
+	rep, err := r.Check(bg, s)
+	if err != nil || rep.Score != 0 || rep.Checks[0].State != "FAIL" || rep.Checks[2].State != "SKIPPED" || s.StepsDone() != 0 {
+		t.Fatalf("%v %+v", err, rep)
+	}
+
+	r.w.unbuilt = false
+	id := s.Identity()
+	r.w.groups[id.NodeResourceGroupName] = &azure.ResourceGroup{ID: "nodes", Name: id.NodeResourceGroupName, ManagedBy: s.Outputs.AKS.ResourceID}
+	for range 2 {
+		if _, err := r.Check(bg, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if want := []string{"create session group", "authorize janitor on session group", "authorize janitor on node group"}; !slices.Equal(r.w.order, want) {
+		t.Fatalf("order %v", r.w.order)
+	}
+	if err := r.Destroy(bg, s, time.Minute); err != nil || len(r.w.groups) != 0 || r.backend.destroys != 0 {
+		t.Fatalf("%v %v", err, r.w.groups)
+	}
+}
+
+// A node group with a name that AKSLab did not choose is never deleted by it, but
+// it does count as something that remains.
+func TestOtherNodeGroupKeepsCleanupPending(t *testing.T) {
+	r := newRig(t)
+	r.w.unbuilt = true
+	p, err := r.PrepareStart(bg, r.get(t, "aks-014"), catalog.Manual, 3*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := r.Start(bg, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.w.groups["MC_x"] = &azure.ResourceGroup{ID: "/groups/MC_x", Name: "MC_x", ManagedBy: s.Outputs.AKS.ResourceID}
+	r.w.groups["other"] = &azure.ResourceGroup{ID: "/groups/other", Name: "other"}
+	err = r.Destroy(bg, s, 100*time.Millisecond)
+	if !errors.Is(err, ErrCleanupPending) || !strings.Contains(err.Error(), "MC_x") || strings.Contains(err.Error(), "other") || s.State != session.CleanupPending {
+		t.Fatalf("%v %s", err, s.State)
+	}
+	delete(r.w.groups, "MC_x") // AKS finishes
+	if err := r.Destroy(bg, s, time.Minute); err != nil || r.w.groups["other"] == nil {
+		t.Fatal(err)
 	}
 }

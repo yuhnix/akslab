@@ -20,6 +20,7 @@ diagnostics with credentials removed.
 | `another session is active` | `akslab status`. If it was started elsewhere: `akslab cleanup --session <id>`. |
 | The page asks for the address in the terminal | Every `akslab web` has a new secret, and each tab needs it. Open the complete printed address. |
 | `kubectl`: Forbidden right after start | Your cluster role is still propagating. Wait a few minutes. |
+| AKS-014: a check does not see what you made | The name differs, or the variables are empty in a new terminal. Run `eval "$(akslab context --shell)"` again and compare names. |
 | `kubectl`: connection timed out | Your IP address changed and is no longer in `authorizedIpRanges`. |
 | The starting state could not be demonstrated | The environment does not show the intended problem. For AKS-001 and AKS-006 the usual cause is a broad role inherited from the subscription. AKSLab removes the session, because the exercise would be meaningless. |
 | `check` still fails after a correct repair | Role assignments take minutes to propagate, and the kubelet backs off. Restart the rollout and check again. New nodes and private DNS links need a few minutes as well. |

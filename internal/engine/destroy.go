@@ -141,8 +141,8 @@ func (e *Engine) remove(ctx context.Context, id safety.Identity, wait time.Durat
 	return e.awaitAbsence(ctx, id)
 }
 
-// awaitAbsence returns nil only when ARM confirms that both resource groups and
-// every tagged resource are gone.
+// awaitAbsence returns nil only when ARM confirms that both resource groups, every
+// other group of a session cluster and every tagged resource are gone.
 func (e *Engine) awaitAbsence(ctx context.Context, id safety.Identity) error {
 	var remaining []string
 	nodeRequested := false
@@ -170,8 +170,16 @@ func (e *Engine) awaitAbsence(ctx context.Context, id safety.Identity) error {
 		}
 		if len(remaining) == 0 {
 			tagged, err := e.Cloud.ListSessionResources(ctx, id.SessionID)
-			if err == nil && len(tagged) == 0 {
+			// A learner who built the cluster may have chosen another node group name.
+			var managed []azure.ResourceGroup
+			if err == nil {
+				managed, err = azure.ManagedGroups(ctx, e.Cloud, id.SubscriptionID, safety.ResourceGroupID(id.SubscriptionID, id.ResourceGroupName))
+			}
+			if err == nil && len(tagged)+len(managed) == 0 {
 				return nil
+			}
+			for _, g := range managed {
+				remaining = append(remaining, g.ID)
 			}
 			for _, r := range tagged {
 				remaining = append(remaining, r.ID)
