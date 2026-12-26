@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	k8s "k8s.io/client-go/kubernetes"
 
 	"github.com/yuhnix/akslab/internal/azure"
@@ -52,6 +53,7 @@ var operations = map[string]operation{
 	"acr.importImage":       importImage,
 	"keyvault.putSecret":    putSecret,
 	"kubernetes.apply":      apply,
+	"kubernetes.restartDNS": restartDNS,
 	"expectInitialState":    expectInitialState,
 }
 
@@ -123,6 +125,12 @@ func apply(ctx context.Context, t Target, p catalog.Params) error {
 	return kubernetes.Apply(ctx, t.Kube, raw, t.Scenario.Spec.Workload.Namespace)
 }
 
+// restartDNS makes the cluster's DNS service read the settings that were just applied.
+func restartDNS(ctx context.Context, t Target, _ catalog.Params) error {
+	t.Report("Restarting the DNS service of the cluster")
+	return kubernetes.RestartDNS(ctx, t.Kube)
+}
+
 // observation is one look at the environment. A condition is settled when the
 // intended state was seen, or fails when it can no longer appear.
 type observation func(ctx context.Context, t Target, p catalog.Params) (settled bool, last string, err error)
@@ -135,6 +143,10 @@ var conditions = map[string]observation{
 	"disruptionBlocked":             disruptionBlocked,
 	"subnetExhausted":               subnetExhausted,
 	"managementPathBroken":          managementPathBroken,
+	"replicasRefused":               replicasRefused,
+	"outOfMemory":                   outOfMemory,
+	"autoscalerBlind":               autoscalerBlind,
+	"addressRefused":                addressRefused,
 }
 
 // expectInitialState waits until the environment shows the intended starting state
@@ -204,6 +216,69 @@ func podEvent(ctx context.Context, t Target, p catalog.Params) (bool, string, er
 	}
 	w := t.Scenario.Spec.Workload
 	match, last, err := kubernetes.PodEvent(ctx, t.Kube, w.Namespace, w.Deployment, p.Reason, regexp.MustCompile(p.Pattern))
+	return match != "", last, err
+}
+
+// replicasRefused: Kubernetes does not even create some Pods, for the expected reason.
+func replicasRefused(ctx context.Context, t Target, p catalog.Params) (bool, string, error) {
+	w := t.Scenario.Spec.Workload
+	reason, err := kubernetes.ReplicaFailure(ctx, t.Kube, w.Namespace, w.Deployment)
+	if err != nil || reason != "" {
+		return regexp.MustCompile(p.Pattern).MatchString(reason), reason, err
+	}
+	return false, "", t.notReady(ctx)
+}
+
+// notReady fails when the workload runs completely, so a fault can no longer appear.
+func (t Target) notReady(ctx context.Context) error {
+	st, err := t.deployment(ctx)
+	if err == nil && st.Current && st.Ready >= st.Replicas {
+		err = fmt.Errorf("%w: the workload is ready", ErrNotDemonstrated)
+	}
+	return err
+}
+
+// outOfMemory: the application is ended because it needs more memory than it may use.
+func outOfMemory(ctx context.Context, t Target, _ catalog.Params) (bool, string, error) {
+	if err := t.notReady(ctx); err != nil {
+		return false, "", err
+	}
+	w := t.Scenario.Spec.Workload
+	killed, err := kubernetes.OutOfMemory(ctx, t.Kube, w.Namespace, w.Deployment)
+	return killed, "no container ran out of memory", err
+}
+
+// autoscalerBlind: the workload is healthy, but its autoscaler cannot calculate.
+func autoscalerBlind(ctx context.Context, t Target, p catalog.Params) (bool, string, error) {
+	if ok, seen, err := workloadHealthy(ctx, t, p); err != nil || !ok {
+		return false, seen, err
+	}
+	w := t.Scenario.Spec.Workload
+	all, err := kubernetes.Autoscalers(ctx, t.Kube, w.Namespace, w.Deployment)
+	if err != nil || len(all) == 0 {
+		return false, "the workload has no autoscaler", err
+	}
+	active, why := kubernetes.ScalingActive(all[0])
+	if active {
+		return false, "", fmt.Errorf("%w: the autoscaler works", ErrNotDemonstrated)
+	}
+	return regexp.MustCompile(p.Pattern).MatchString(why), why, nil
+}
+
+// addressRefused: the workload is healthy, but Azure gives its Service no address.
+func addressRefused(ctx context.Context, t Target, p catalog.Params) (bool, string, error) {
+	if ok, seen, err := workloadHealthy(ctx, t, p); err != nil || !ok {
+		return false, seen, err
+	}
+	w := t.Scenario.Spec.Workload
+	s, err := t.Kube.CoreV1().Services(w.Namespace).Get(ctx, p.Service, metav1.GetOptions{})
+	if err != nil {
+		return false, "", err
+	}
+	if len(s.Status.LoadBalancer.Ingress) > 0 {
+		return false, "", fmt.Errorf("%w: the service has an address", ErrNotDemonstrated)
+	}
+	match, last, err := kubernetes.ServiceEvent(ctx, t.Kube, w.Namespace, p.Service, regexp.MustCompile(p.Pattern))
 	return match != "", last, err
 }
 

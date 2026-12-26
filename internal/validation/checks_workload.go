@@ -23,7 +23,7 @@ const diskDriver = "disk.csi.azure.com"
 // application reports its own health, so what it runs may not have been changed.
 func workloadReady(ctx context.Context, t Target, p catalog.Params) (verdict, error) {
 	w := t.Scenario.Spec.Workload
-	raw, err := manifest.Render(t.Scenario, t.Outputs, t.Location, t.Scenario.ManifestFile(), "")
+	raw, err := manifest.All(t.Scenario, t.Outputs, t.Location)
 	if err != nil {
 		return verdict{}, err
 	}

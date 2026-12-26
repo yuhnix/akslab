@@ -1,0 +1,93 @@
+apiVersion: akslab.io/v1alpha1
+kind: Scenario
+metadata:
+  id: aks-026
+  version: 0.1.0
+  title: Waiting for an Address
+  category: identity
+  difficulty: advanced
+  mode: break-fix
+  status: experimental
+  summary: >-
+    An intranet site must get a private address in the office network and keeps
+    waiting for one. The application is healthy. Find out who has to hand out the
+    address, and why that does not happen.
+spec:
+  estimatedMinutes: 45
+  backends: [terraform, bicep]
+  prerequisites:
+    providers:
+      - Microsoft.ContainerService
+      - Microsoft.Compute
+      - Microsoft.Network
+      - Microsoft.ManagedIdentity
+      - Microsoft.Storage
+    minimumSystemNodes: 1
+    nodeOsDiskSizeGb: 64
+    approvedNodeSkus: [Standard_D4as_v5, Standard_D4as_v6]
+  infrastructure:
+    terraform: terraform
+    bicep: bicep/main.bicep
+    summary: AKS (Free tier, one system node) in its own network with a separate office subnet
+  limits:
+    defaultTtlMinutes: 120
+    maximumTtlMinutes: 240
+    costClass: basic
+  pricing:
+    profile: aks-internal-address
+    assumptions:
+      internetEgressGiB: 1
+      loadBalancerDataGiB: 1
+  workload:
+    namespace: akslab-app
+    deployment: intranet
+    serviceAccount: intranet
+    replicas: 2
+  images:
+    # .NET sample web application (MIT), non-root, listens on 8080.
+    - name: app
+      source: mcr.microsoft.com/dotnet/samples@sha256:9628a62d214f693b20697c010ba90288a7b2ba0961ece490526e7a51d5a83877
+  setup:
+    operations:
+      - type: kubernetes.apply
+        params:
+          manifest: manifests/app.yaml
+      - type: expectInitialState
+        params:
+          condition: addressRefused
+          service: intranet
+          pattern: 'AuthorizationFailed|does not have authorization'
+          timeoutSeconds: 900
+  validation:
+    checks:
+      - id: private-address
+        title: Private address in the office subnet
+        type: azure.network.internalAddress
+        points: 45
+        required: true
+        params:
+          service: intranet
+          subnet: officeSubnet
+          port: 80
+          timeoutSeconds: 180
+      - id: network-access
+        title: Cluster may use this network only
+        type: azure.identity.networkAccess
+        points: 35
+        required: true
+        params:
+          identity: identity
+          vnet: vnet
+          subnet: officeSubnet
+      - id: application-ready
+        title: Application ready
+        type: kubernetes.workloadReady
+        points: 20
+        required: true
+        params:
+          image: app
+          timeoutSeconds: 90
+  documents:
+    challenge: challenge.md
+    hints: hints.md
+    solution: solution.md

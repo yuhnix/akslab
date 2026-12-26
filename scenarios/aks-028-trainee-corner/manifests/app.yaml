@@ -1,0 +1,84 @@
+# Placeholders are filled in by the engine from verified session outputs, see
+# docs/scenario-authoring.md.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: akslab-app
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: webshop
+  namespace: akslab-app
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: webshop
+  namespace: akslab-app
+  labels:
+    app.kubernetes.io/name: webshop
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: webshop
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: webshop
+    spec:
+      serviceAccountName: webshop
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654
+        runAsGroup: 1654
+        fsGroup: 1654
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: ${image.app}
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: DOTNET_EnableDiagnostics
+              value: "0"
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: webshop
+  namespace: akslab-app
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: webshop
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

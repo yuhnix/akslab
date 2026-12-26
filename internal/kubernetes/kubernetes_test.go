@@ -124,3 +124,59 @@ func TestWaitForNodesIsBounded(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A manifest may only touch the DNS settings and register webhooks for its own
+// namespace; everything else in the cluster belongs to somebody else.
+func TestDecodeAllowsNarrowExceptions(t *testing.T) {
+	const dns = "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: coredns-custom, namespace: kube-system}\ndata: {a.server: x}"
+	hook := func(name, selector string) string {
+		return "apiVersion: admissionregistration.k8s.io/v1\nkind: ValidatingWebhookConfiguration\nmetadata: {name: " + name + "}\nwebhooks: [{name: a.b.c" + selector + "}]"
+	}
+	const own = ", namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: akslab-app}}"
+	for name, m := range map[string]struct {
+		text string
+		ok   bool
+	}{
+		"DNS settings":           {dns, true},
+		"other cluster settings": {strings.Replace(dns, "coredns-custom", "coredns", 1), false},
+		"own webhook":            {hook("akslab-x", own), true},
+		"foreign name":           {hook("x", own), false},
+		"every namespace":        {hook("akslab-x", ""), false},
+		"other namespace":        {hook("akslab-x", strings.Replace(own, "akslab-app", "default", 1)), false},
+	} {
+		if _, err := Decode([]byte(m.text), "akslab-app"); (err == nil) != m.ok {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// AKS creates the ConfigMap for DNS settings itself, empty, so it must be filled.
+func TestApplyFillsExistingDNSSettings(t *testing.T) {
+	c := fake.NewClientset(&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "coredns-custom", Namespace: "kube-system"}})
+	err := Apply(context.Background(), c, []byte("apiVersion: v1\nkind: ConfigMap\nmetadata: {name: coredns-custom, namespace: kube-system}\ndata: {a.server: x}"), "akslab-app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := DNSSettings(context.Background(), c); err != nil || got["a.server"] != "x" {
+		t.Fatalf("%v %v", got, err)
+	}
+}
+
+func TestRestartDNS(t *testing.T) {
+	PollInterval = time.Millisecond
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	d := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "coredns", Namespace: "kube-system"}, Status: appsv1.DeploymentStatus{Replicas: 2, UpdatedReplicas: 1, AvailableReplicas: 2}}
+	if err := RestartDNS(ctx, fake.NewClientset(d)); err == nil || !strings.Contains(err.Error(), "did not restart") {
+		t.Fatalf("an unfinished restart was accepted: %v", err)
+	}
+	d.Status.UpdatedReplicas = 2
+	c := fake.NewClientset(d)
+	if err := RestartDNS(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := c.AppsV1().Deployments("kube-system").Get(context.Background(), "coredns", metav1.GetOptions{})
+	if len(got.Spec.Template.Annotations) == 0 {
+		t.Fatal("nothing was restarted")
+	}
+}

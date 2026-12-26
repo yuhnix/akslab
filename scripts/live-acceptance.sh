@@ -2,7 +2,7 @@
 # Live acceptance of one scenario on one backend. THIS COSTS MONEY: it creates a
 # real AKS cluster in the enrolled subscription for one to two hours.
 #
-# Usage: AKSLAB_LIVE=yes scripts/live-acceptance.sh terraform|bicep [aks-001 ... aks-013]
+# Usage: AKSLAB_LIVE=yes scripts/live-acceptance.sh terraform|bicep [aks-001 ... aks-032]
 #        AKSLAB_LIVE=yes scripts/live-acceptance.sh manual aks-014
 #
 # Needs an initialized AKSLab configuration with a healthy expiry service. The cost
@@ -13,7 +13,7 @@ cd "$(dirname "$0")/.."
 usage="usage: live-acceptance.sh terraform|bicep [aks-NNN], or: manual aks-014"
 backend=${1:?$usage}
 scenario=${2:-aks-001}
-[[ $backend:$scenario =~ ^(terraform|bicep):aks-0(0[1-9]|1[0-3])$|^manual:aks-014$ ]] || { echo "$usage" >&2; exit 2; }
+[[ $backend:$scenario =~ ^(terraform|bicep):aks-0(0[1-9]|1[0-35-9]|2[0-9]|3[0-2])$|^manual:aks-014$ ]] || { echo "$usage" >&2; exit 2; }
 [[ ${AKSLAB_LIVE:-} == yes ]] || { echo "refusing: set AKSLAB_LIVE=yes to approve a paid deployment" >&2; exit 3; }
 
 akslab=${AKSLAB_BIN:-bin/akslab}
@@ -212,6 +212,14 @@ spec:
 EOF
 }
 
+# From AKS-015 on, the reference repair is the text of solution.md itself, without the
+# lines that wait forever or show what is refused.
+documented_repair() {
+  local dirs=("scenarios/$scenario"-*)
+  awk '/^```bash/{on=1; next} /^```/{on=0} on' "${dirs[0]}/solution.md" | grep -v -e '--watch' -e '--privileged' >"$out/repair.sh"
+  bash -euo pipefail "$out/repair.sh" >>"$out/commands.txt" 2>&1
+}
+
 # Runs the commands of the tutorial exactly as documented. Needs a signed-in user.
 steps() { # <first step> <last step>
   awk -v from="$1" -v to="$2" '/^## /{n++} /^```bash/{on=1; next} /^```/{on=0} on && n>=from && n<=to' \
@@ -250,7 +258,7 @@ if declare -F "workaround_$scenario" >/dev/null; then
   "workaround_$scenario"
 fi
 step "reference repair"
-"repair_$scenario"
+if declare -F "repair_$scenario" >/dev/null; then "repair_$scenario"; else documented_repair; fi
 check_until_passed
 check 0 repeated
 step "accepted: $scenario with $backend"

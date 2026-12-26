@@ -78,6 +78,12 @@ variable "outbound_type" {
   default = "loadBalancer"
 }
 
+# Whether the cluster enforces Kubernetes network policies.
+variable "network_policy" {
+  type    = bool
+  default = false
+}
+
 variable "max_pods" {
   type    = number
   default = null

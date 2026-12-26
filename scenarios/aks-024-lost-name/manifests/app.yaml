@@ -1,0 +1,94 @@
+# Placeholders are filled in by the engine from verified session outputs, see
+# docs/scenario-authoring.md. The application writes its own state to a file that
+# the readiness probe prints, so `kubectl describe pod` shows what is wrong.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: akslab-app
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: customer-portal
+  namespace: akslab-app
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: customer-portal
+  namespace: akslab-app
+  labels:
+    app.kubernetes.io/name: customer-portal
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: customer-portal
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: customer-portal
+    spec:
+      serviceAccountName: customer-portal
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654
+        runAsGroup: 1654
+        fsGroup: 1654
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: ${image.app}
+          command: [/bin/sh, -c]
+          args:
+            - |
+              say() {
+                echo "$1" >/run/app/status.new
+                mv /run/app/status.new /run/app/status
+                echo "$1"
+              }
+              while true; do
+                address=$(getent ahostsv4 "$DATABASE_HOST" | head -n1 | cut -d' ' -f1)
+                if [ "$address" = "$DATABASE_ADDRESS" ]; then
+                  say "ok: the database is at $address"
+                else
+                  say "cannot find the database: $DATABASE_HOST gives '$address'"
+                fi
+                sleep 10
+              done
+          env:
+            - name: DATABASE_HOST
+              value: "customers.data.akslab.internal"
+            - name: DATABASE_ADDRESS
+              value: "10.20.8.10"
+          readinessProbe:
+            exec:
+              command: [/bin/sh, -c, "cat /run/app/status; grep -q '^ok' /run/app/status"]
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 2
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 200m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: run
+              mountPath: /run/app
+      volumes:
+        - name: run
+          emptyDir: {}

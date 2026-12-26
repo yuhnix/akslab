@@ -136,6 +136,7 @@ type Params struct {
 	Subnet         string `yaml:"subnet"`
 	Firewall       string `yaml:"firewall"`
 	FirewallPolicy string `yaml:"firewallPolicy"`
+	SecurityGroup  string `yaml:"securityGroup"`
 
 	Secret            string `yaml:"secret"`
 	Reason            string `yaml:"reason"`
@@ -158,11 +159,31 @@ type Params struct {
 	UTCOffset         string `yaml:"utcOffset"`
 	Hours             int    `yaml:"hours"`
 	MaxPrefixLength   int    `yaml:"maxPrefixLength"`
+
+	Deployment  string `yaml:"deployment"` // other than the workload
+	Service     string `yaml:"service"`
+	Namespace   string `yaml:"namespace"` // other than the workload's
+	Kind        string `yaml:"kind"`
+	Name        string `yaml:"name"`
+	TimeZone    string `yaml:"timeZone"`
+	CPU         string `yaml:"cpu"`
+	Memory      string `yaml:"memory"`
+	Pods        string `yaml:"pods"`
+	MinReplicas int32  `yaml:"minReplicas"`
+	MaxReplicas int32  `yaml:"maxReplicas"`
+	Percent     int32  `yaml:"percent"`
+	Seconds     int32  `yaml:"seconds"`
+	MaxMiB      int    `yaml:"maxMiB"`
+	Zones       int    `yaml:"zones"`
+	// Allowed and Denied are Kubernetes requests: "verb resource", or "verb
+	// resource everywhere" for all namespaces.
+	Allowed []string `yaml:"allowed"`
+	Denied  []string `yaml:"denied"`
 }
 
 // ResourceKeys returns the output resources the parameters refer to.
 func (p Params) ResourceKeys() []string {
-	all := []string{p.Registry, p.Vault, p.Identity, p.VM, p.VNet, p.Hub, p.Zone, p.Subnet, p.Firewall, p.FirewallPolicy}
+	all := []string{p.Registry, p.Vault, p.Identity, p.VM, p.VNet, p.Hub, p.Zone, p.Subnet, p.Firewall, p.FirewallPolicy, p.SecurityGroup}
 	return slices.DeleteFunc(all, func(k string) bool { return k == "" })
 }
 
@@ -402,14 +423,15 @@ func (s *Scenario) Image(name string) (Image, bool) {
 	return s.Spec.Images[i], true
 }
 
-// ManifestFile returns the manifest that setup applies, or "" without a workload.
-func (s *Scenario) ManifestFile() string {
+// Manifests returns the manifests that setup applies, in order.
+func (s *Scenario) Manifests() []string {
+	var out []string
 	for _, op := range s.Spec.Setup.Operations {
 		if op.Params.Manifest != "" {
-			return op.Params.Manifest
+			out = append(out, op.Params.Manifest)
 		}
 	}
-	return ""
+	return out
 }
 
 // Uses reports whether the scenario needs a resource provider.

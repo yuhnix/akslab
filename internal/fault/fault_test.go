@@ -71,6 +71,68 @@ var wrong = map[string]map[string]func(*labtest.Site){
 		"works":       func(s *labtest.Site) { s.Running("system-0") },
 		"name exists": func(s *labtest.Site) { s.Stuck("Unhealthy", "cannot reach the order data: curl exit 28, HTTP 000") },
 	},
+	"aks-015": {
+		"works":    func(s *labtest.Site) { s.Running("system-0") },
+		"no name":  func(s *labtest.Site) { s.Stuck("Unhealthy", "cannot fetch the menu: curl exit 6, HTTP 000") },
+		"app down": func(s *labtest.Site) { s.Stuck("Unhealthy", "cannot fetch the menu: curl exit 0, HTTP 500") },
+	},
+	"aks-016": {
+		"works":         func(s *labtest.Site) { s.Running("system-0") },
+		"another crash": func(s *labtest.Site) { s.Stuck("BackOff", "x"); s.Terminated("Error", 1) },
+	},
+	"aks-017": {
+		"works":        func(s *labtest.Site) { s.Running("system-0", "system-0", "system-0") },
+		"other reason": func(s *labtest.Site) { s.Refused("violates PodSecurity") },
+	},
+	"aks-018": {
+		"works":        func(s *labtest.Site) { s.Running("system-0") },
+		"other reason": func(s *labtest.Site) { s.Stuck("FailedScheduling", "waiting for a volume") },
+	},
+	"aks-019": {
+		"works":   func(s *labtest.Site) { s.Running("system-0") },
+		"refused": func(s *labtest.Site) { s.Stuck("Unhealthy", "cannot reach the stock service: curl exit 7, HTTP 000") },
+	},
+	"aks-020": {
+		"works":            func(s *labtest.Site) { s.Scaling(true, "") },
+		"not measured yet": func(s *labtest.Site) { s.Scaling(false, "no metrics returned from resource metrics API") },
+		"not running":      func(s *labtest.Site) { s.Stuck("Unhealthy", "x") },
+	},
+	"aks-021": {
+		"works": func(s *labtest.Site) { s.Running("system-0") },
+		"no account": func(s *labtest.Site) {
+			s.Stuck("Unhealthy", "the cluster refused to list the Pods: curl exit 0, HTTP 401")
+		},
+	},
+	"aks-022": {
+		"works":         func(s *labtest.Site) { s.Running("system-0") },
+		"still loading": func(s *labtest.Site) { s.Stuck("Unhealthy", "Readiness probe failed: loading the road map") },
+	},
+	"aks-023": {
+		"works":    func(s *labtest.Site) { s.Running("system-0") },
+		"no route": func(s *labtest.Site) { s.Stuck("Unhealthy", "cannot reach the order data: curl exit 7, HTTP 000") },
+	},
+	"aks-024": {
+		"works":       func(s *labtest.Site) { s.Running("system-0") },
+		"not running": func(s *labtest.Site) { s.Stuck("FailedScheduling", "x") },
+	},
+	"aks-025": {
+		"works":        func(s *labtest.Site) { s.Running("system-0", "system-0") },
+		"other reason": func(s *labtest.Site) { s.Refused("exceeded quota") },
+	},
+	"aks-026": {
+		"has an address": func(s *labtest.Site) { s.Address("intranet", "10.20.4.4") },
+		"other reason": func(s *labtest.Site) {
+			s.Running("system-0", "system-0")
+			s.ServiceWarning("intranet", "subnet not found")
+		},
+		"not running": func(s *labtest.Site) { s.Stuck("Unhealthy", "x") },
+	},
+	"aks-027": broken,
+	"aks-028": broken,
+	"aks-029": broken,
+	"aks-030": {"not running": broken["not running"]},
+	"aks-031": {"not running": broken["not running"]},
+	"aks-032": broken,
 	"aks-011": broken,
 	"aks-012": broken,
 	"aks-013": broken,

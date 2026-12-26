@@ -72,6 +72,18 @@
           "required": ["resourceId", "name"],
           "properties": { "resourceId": {"$ref": "#/$defs/resourceId"}, "name": {"type": "string", "minLength": 1, "maxLength": 90} }
         },
+        "officeSubnet": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["resourceId", "name"],
+          "properties": { "resourceId": {"$ref": "#/$defs/resourceId"}, "name": {"type": "string", "minLength": 1, "maxLength": 90} }
+        },
+        "securityGroup": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["resourceId", "name"],
+          "properties": { "resourceId": {"$ref": "#/$defs/resourceId"}, "name": {"type": "string", "minLength": 1, "maxLength": 90} }
+        },
         "dataVnet": {
           "type": "object",
           "additionalProperties": false,

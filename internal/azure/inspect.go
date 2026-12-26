@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,10 +18,11 @@ import (
 
 // API versions of resources that are only inspected.
 const (
-	apiNetwork  = "2024-05-01"
-	apiDNS      = "2024-06-01"
-	apiKeyVault = "2024-11-01"
-	apiIdentity = "2024-11-30"
+	apiNetwork   = "2024-05-01"
+	apiDNS       = "2024-06-01"
+	apiKeyVault  = "2024-11-01"
+	apiIdentity  = "2024-11-30"
+	apiSnapshots = "2024-03-02"
 )
 
 // Reader reads one ARM document. *Client implements it; tests use a map.
@@ -103,6 +105,7 @@ type Subnet struct {
 		AddressPrefix   string     `json:"addressPrefix"`
 		AddressPrefixes []string   `json:"addressPrefixes"`
 		RouteTable      *reference `json:"routeTable"`
+		SecurityGroup   *reference `json:"networkSecurityGroup"`
 	} `json:"properties"`
 }
 
@@ -118,6 +121,106 @@ func (s *Subnet) Prefix() string {
 func GetSubnet(ctx context.Context, r Reader, id string) (*Subnet, error) {
 	var s Subnet
 	return &s, r.Read(ctx, id, apiNetwork, &s)
+}
+
+// SecurityRule is a rule of a network security group.
+type SecurityRule struct {
+	Name       string `json:"name"`
+	Properties struct {
+		Priority         int      `json:"priority"`
+		Direction        string   `json:"direction"`
+		Access           string   `json:"access"`
+		Protocol         string   `json:"protocol"`
+		Source           string   `json:"sourceAddressPrefix"`
+		Sources          []string `json:"sourceAddressPrefixes"`
+		Destination      string   `json:"destinationAddressPrefix"`
+		Destinations     []string `json:"destinationAddressPrefixes"`
+		DestinationPort  string   `json:"destinationPortRange"`
+		DestinationPorts []string `json:"destinationPortRanges"`
+	} `json:"properties"`
+}
+
+// vnetSpace is what the lab networks use; the tag VirtualNetwork stands for it.
+var vnetSpace = netip.MustParsePrefix("10.0.0.0/8")
+
+func addressMatches(one string, more []string, a netip.Addr) bool {
+	return slices.ContainsFunc(append([]string{one}, more...), func(s string) bool {
+		switch strings.ToLower(s) {
+		case "":
+			return false
+		case "*":
+			return true
+		case "virtualnetwork":
+			return vnetSpace.Contains(a)
+		case "internet":
+			return !vnetSpace.Contains(a)
+		}
+		if p, err := netip.ParsePrefix(s); err == nil {
+			return p.Contains(a)
+		}
+		single, err := netip.ParseAddr(s)
+		return err == nil && single == a
+	})
+}
+
+func portMatches(one string, more []string, port int) bool {
+	return slices.ContainsFunc(append([]string{one}, more...), func(s string) bool {
+		from, to, ranged := strings.Cut(s, "-")
+		low, err := strconv.Atoi(from)
+		if s == "*" || err != nil {
+			return s == "*"
+		}
+		high := low
+		if ranged {
+			high, err = strconv.Atoi(to)
+		}
+		return err == nil && low <= port && port <= high
+	})
+}
+
+// Admits reports whether inbound TCP traffic passes the rules of a network security
+// group, and which rule decides. Without a rule of its own Azure lets the virtual
+// network in and nothing else.
+func Admits(rules []SecurityRule, from, to netip.Addr, port int) (ok bool, rule string) {
+	rules = slices.Clone(rules)
+	slices.SortFunc(rules, func(a, b SecurityRule) int { return a.Properties.Priority - b.Properties.Priority })
+	for _, r := range rules {
+		p := r.Properties
+		if strings.EqualFold(p.Direction, "Inbound") && (p.Protocol == "*" || strings.EqualFold(p.Protocol, "Tcp")) &&
+			addressMatches(p.Source, p.Sources, from) && addressMatches(p.Destination, p.Destinations, to) && portMatches(p.DestinationPort, p.DestinationPorts, port) {
+			return strings.EqualFold(p.Access, "Allow"), r.Name
+		}
+	}
+	return vnetSpace.Contains(from), "the default rules"
+}
+
+// SecurityRules returns the rules of a network security group.
+func SecurityRules(ctx context.Context, r Reader, id string) ([]SecurityRule, error) {
+	var group struct {
+		Properties struct {
+			Rules []SecurityRule `json:"securityRules"`
+		} `json:"properties"`
+	}
+	err := r.Read(ctx, id, apiNetwork, &group)
+	return group.Properties.Rules, err
+}
+
+// DiskSnapshots returns the names of the finished disk snapshots in a resource group.
+func DiskSnapshots(ctx context.Context, r Reader, groupID string) ([]string, error) {
+	type snapshot struct {
+		Name       string `json:"name"`
+		Properties struct {
+			State string `json:"provisioningState"`
+		} `json:"properties"`
+	}
+	all, err := readList[snapshot](ctx, r, groupID+"/providers/Microsoft.Compute/snapshots", apiSnapshots)
+	var out []string
+	for _, s := range all {
+		if s.Properties.State == "Succeeded" {
+			out = append(out, s.Name)
+		}
+	}
+	return out, err
 }
 
 // Route is one user-defined route.

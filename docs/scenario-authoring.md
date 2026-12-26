@@ -28,7 +28,14 @@ the check types, and `schemas/scenario-v1.schema.json` their parameters. A param
 such as `identity: identity` names a key under `resources` in the output contract.
 
 Optional modules exist in both languages: `cluster-identity`, `linux-vm` and
-`firewall`. Pricing profiles combine parts with `include`.
+`firewall`. Module `aks-base` has an option `network_policy` for a cluster that enforces
+network policies. Pricing profiles combine parts with `include`.
+
+A manifest may contain only the kinds that `Decode` in `internal/kubernetes/workload.go`
+lists, and only in the scenario namespace. There are two exceptions, both checked there: the
+ConfigMap `coredns-custom`, followed by the operation `kubernetes.restartDNS`, and a
+validating webhook whose name starts with `akslab-` and that selects only the scenario
+namespace.
 
 Manifests may use `${location}`, `${tenantId}`, `${image.<name>}` and
 `${resource.<key>.<field>}`. Nothing else in the form `${...}` is allowed, so write
@@ -79,6 +86,8 @@ the checks.
    the reference repair, an alternative repair and every shortcut you can think of, and
    one to `internal/fault/fault_test.go` with states that look similar but are not the
    intended one. `internal/labtest` simulates the environment.
-4. Add the repair to `scripts/live-acceptance.sh` and run `make check`. The status is now `experimental`.
+4. Write complete commands in the `bash` blocks of `solution.md`:
+   `scripts/live-acceptance.sh` runs them as the reference repair. Add the ID to that script
+   and to the workflow, and run `make check`. The status is now `experimental`.
 5. Run live acceptance for both backends (see `CONTRIBUTING.md`) and compare the
    bill with the estimate. Only then change the status to `validated`.

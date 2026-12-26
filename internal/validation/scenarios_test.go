@@ -370,7 +370,7 @@ func exercises() map[string]exercise {
 		return then(link(labtest.DataZone, "aks"), peer("hub", "data", true), peer("data", "hub", true),
 			route("dataSubnet", "home", home, appliance, labtest.FirewallIP), allow(with(orders, "destinationAddresses", list{dest})), running("system-0"))
 	}
-	return map[string]exercise{
+	all := map[string]exercise{
 		"aks-014": {
 			repairs: map[string]change{
 				"reference": then(subnet("10.20.0.0/24"), joinRole(labtest.VNet("aks")), ordered(nil), readyNode,
@@ -656,6 +656,9 @@ func exercises() map[string]exercise {
 			},
 		},
 	}
+	maps.Copy(all, incidents())
+	maps.Copy(all, requests())
+	return all
 }
 
 // evaluate returns the state of every check; waiting is cut short.

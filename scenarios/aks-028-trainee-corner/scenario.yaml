@@ -1,0 +1,97 @@
+apiVersion: akslab.io/v1alpha1
+kind: Scenario
+metadata:
+  id: aks-028
+  version: 0.1.0
+  title: A Corner for Trainees
+  category: operations
+  difficulty: beginner
+  mode: request
+  status: experimental
+  summary: >-
+    Three trainees start on Monday and need a place in the cluster to practice. They
+    must not be able to take room from the web shop or start anything dangerous.
+spec:
+  estimatedMinutes: 30
+  backends: [terraform, bicep]
+  prerequisites:
+    providers:
+      - Microsoft.ContainerService
+      - Microsoft.Compute
+      - Microsoft.Network
+      - Microsoft.ManagedIdentity
+      - Microsoft.Storage
+    minimumSystemNodes: 1
+    nodeOsDiskSizeGb: 64
+    approvedNodeSkus: [Standard_D4as_v5, Standard_D4as_v6]
+  infrastructure:
+    terraform: terraform
+    bicep: bicep/main.bicep
+    summary: AKS (Free tier, one system node) with a running web shop
+  limits:
+    defaultTtlMinutes: 120
+    maximumTtlMinutes: 240
+    costClass: basic
+  pricing:
+    profile: aks-basic
+    assumptions:
+      internetEgressGiB: 1
+      loadBalancerDataGiB: 1
+  workload:
+    namespace: akslab-app
+    deployment: webshop
+    serviceAccount: webshop
+    replicas: 2
+  images:
+    # .NET sample web application (MIT), non-root, listens on 8080.
+    - name: app
+      source: mcr.microsoft.com/dotnet/samples@sha256:9628a62d214f693b20697c010ba90288a7b2ba0961ece490526e7a51d5a83877
+  setup:
+    operations:
+      - type: kubernetes.apply
+        params:
+          manifest: manifests/app.yaml
+      # A request starts from a working application.
+      - type: expectInitialState
+        params:
+          condition: workloadHealthy
+          timeoutSeconds: 600
+  validation:
+    checks:
+      - id: limited
+        title: Not more than agreed
+        type: kubernetes.namespaceQuota
+        points: 35
+        required: true
+        params:
+          namespace: trainees
+          cpu: "1"
+          memory: "2Gi"
+          pods: "10"
+      - id: defaults
+        title: Works without resource settings
+        type: kubernetes.namespaceDefaults
+        points: 25
+        required: true
+        params:
+          namespace: trainees
+      - id: safe
+        title: Dangerous Pods are refused
+        type: kubernetes.podSecurity
+        points: 25
+        required: true
+        params:
+          namespace: trainees
+      - id: application-ready
+        title: Web shop still ready
+        type: kubernetes.workloadReady
+        points: 15
+        required: true
+        params:
+          image: app
+          timeoutSeconds: 90
+          allowMoreReplicas: true
+  documents:
+    challenge: challenge.md
+    hints: hints.md
+    solution: solution.md

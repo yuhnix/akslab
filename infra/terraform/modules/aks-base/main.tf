@@ -79,6 +79,10 @@ resource "azurerm_kubernetes_cluster" "this" {
     load_balancer_sku   = "standard"
     outbound_type       = var.outbound_type
 
+    # Cilium enforces network policies. Without it AKS accepts and ignores them.
+    network_data_plane = var.network_policy ? "cilium" : "azure"
+    network_policy     = var.network_policy ? "cilium" : null
+
     dynamic "load_balancer_profile" {
       for_each = var.outbound_type == "loadBalancer" ? [1] : []
       content {

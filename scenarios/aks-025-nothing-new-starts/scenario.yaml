@@ -1,0 +1,78 @@
+apiVersion: akslab.io/v1alpha1
+kind: Scenario
+metadata:
+  id: aks-025
+  version: 0.1.0
+  title: Nothing New Starts
+  category: operations
+  difficulty: advanced
+  mode: break-fix
+  status: experimental
+  summary: >-
+    A web shop has no running copies and Kubernetes refuses to create any. The nodes,
+    the image and the budget are fine. Find out who else has a say in it.
+spec:
+  estimatedMinutes: 40
+  backends: [terraform, bicep]
+  prerequisites:
+    providers:
+      - Microsoft.ContainerService
+      - Microsoft.Compute
+      - Microsoft.Network
+      - Microsoft.ManagedIdentity
+      - Microsoft.Storage
+    minimumSystemNodes: 1
+    nodeOsDiskSizeGb: 64
+    approvedNodeSkus: [Standard_D4as_v5, Standard_D4as_v6]
+  infrastructure:
+    terraform: terraform
+    bicep: bicep/main.bicep
+    summary: AKS (Free tier, one system node) with one web application
+  limits:
+    defaultTtlMinutes: 120
+    maximumTtlMinutes: 240
+    costClass: basic
+  pricing:
+    profile: aks-basic
+    assumptions:
+      internetEgressGiB: 1
+      loadBalancerDataGiB: 1
+  workload:
+    namespace: akslab-app
+    deployment: webshop
+    serviceAccount: webshop
+    replicas: 2
+  images:
+    # .NET sample web application (MIT), non-root, listens on 8080.
+    - name: app
+      source: mcr.microsoft.com/dotnet/samples@sha256:9628a62d214f693b20697c010ba90288a7b2ba0961ece490526e7a51d5a83877
+  setup:
+    operations:
+      - type: kubernetes.apply
+        params:
+          manifest: manifests/app.yaml
+      - type: expectInitialState
+        params:
+          condition: replicasRefused
+          pattern: failed calling webhook
+          timeoutSeconds: 600
+  validation:
+    checks:
+      - id: application-ready
+        title: Application ready
+        type: kubernetes.workloadReady
+        points: 60
+        required: true
+        params:
+          image: app
+          timeoutSeconds: 90
+      - id: no-dead-guards
+        title: Nobody waits for a missing service
+        type: kubernetes.webhooks
+        points: 40
+        required: true
+        params: {}
+  documents:
+    challenge: challenge.md
+    hints: hints.md
+    solution: solution.md

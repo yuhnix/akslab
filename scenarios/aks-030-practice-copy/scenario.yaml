@@ -1,0 +1,92 @@
+apiVersion: akslab.io/v1alpha1
+kind: Scenario
+metadata:
+  id: aks-030
+  version: 0.1.0
+  title: A Copy to Practice On
+  category: storage
+  difficulty: intermediate
+  mode: request
+  status: experimental
+  summary: >-
+    A shop wants to try out changes on a copy of its product catalog, with real data
+    and without any risk for the original.
+spec:
+  estimatedMinutes: 40
+  backends: [terraform, bicep]
+  prerequisites:
+    providers:
+      - Microsoft.ContainerService
+      - Microsoft.Compute
+      - Microsoft.Network
+      - Microsoft.ManagedIdentity
+      - Microsoft.Storage
+    minimumSystemNodes: 1
+    nodeOsDiskSizeGb: 64
+    approvedNodeSkus: [Standard_D4as_v5, Standard_D4as_v6]
+  infrastructure:
+    terraform: terraform
+    bicep: bicep/main.bicep
+    summary: AKS (Free tier, one system node) and a small managed disk with a running catalog
+  limits:
+    defaultTtlMinutes: 120
+    maximumTtlMinutes: 240
+    costClass: basic
+  pricing:
+    profile: aks-disk-copy
+    assumptions:
+      internetEgressGiB: 1
+      loadBalancerDataGiB: 1
+  workload:
+    namespace: akslab-app
+    deployment: catalog
+    serviceAccount: catalog
+    replicas: 1
+  images:
+    # Azure Linux base image with a shell and curl; runs without root.
+    - name: app
+      source: mcr.microsoft.com/azurelinux/base/core@sha256:3d80808f5246bec33b0ba1c13c11ae5639fb322520b4781a8ca8e061e3817cf9
+  setup:
+    operations:
+      - type: kubernetes.apply
+        params:
+          manifest: manifests/app.yaml
+      # A request starts from a working application.
+      - type: expectInitialState
+        params:
+          condition: workloadHealthy
+          timeoutSeconds: 600
+  validation:
+    checks:
+      - id: copy
+        title: Copy runs on its own disk
+        type: kubernetes.volumeCopy
+        points: 45
+        required: true
+        params:
+          deployment: catalog-test
+      - id: snapshot
+        title: Snapshot is kept
+        type: azure.disk.snapshot
+        points: 20
+        required: true
+        params: {}
+      - id: original-kept
+        title: Original disk untouched
+        type: kubernetes.volumeKept
+        points: 20
+        required: true
+        params:
+          minGiB: 4
+      - id: application-ready
+        title: Catalog still ready
+        type: kubernetes.workloadReady
+        points: 15
+        required: true
+        params:
+          image: app
+          timeoutSeconds: 90
+  documents:
+    challenge: challenge.md
+    hints: hints.md
+    solution: solution.md

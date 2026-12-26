@@ -1,0 +1,93 @@
+apiVersion: akslab.io/v1alpha1
+kind: Scenario
+metadata:
+  id: aks-019
+  version: 0.1.0
+  title: The Silent Tills
+  category: networking
+  difficulty: intermediate
+  mode: break-fix
+  status: experimental
+  summary: >-
+    After a security improvement the tills of a shop no longer see the stock. The rule
+    that should let them through exists. Repair it without opening the door for
+    everyone else.
+spec:
+  estimatedMinutes: 30
+  backends: [terraform, bicep]
+  prerequisites:
+    providers:
+      - Microsoft.ContainerService
+      - Microsoft.Compute
+      - Microsoft.Network
+      - Microsoft.ManagedIdentity
+      - Microsoft.Storage
+    minimumSystemNodes: 1
+    nodeOsDiskSizeGb: 64
+    approvedNodeSkus: [Standard_D4as_v5, Standard_D4as_v6]
+  infrastructure:
+    terraform: terraform
+    bicep: bicep/main.bicep
+    summary: AKS (Free tier, one system node) with network policies and two applications
+  limits:
+    defaultTtlMinutes: 120
+    maximumTtlMinutes: 240
+    costClass: basic
+  pricing:
+    profile: aks-basic
+    assumptions:
+      internetEgressGiB: 1
+      loadBalancerDataGiB: 1
+  workload:
+    namespace: akslab-app
+    deployment: tills
+    serviceAccount: tills
+    replicas: 1
+  images:
+    # Azure Linux base image with a shell and curl; runs without root.
+    - name: app
+      source: mcr.microsoft.com/azurelinux/base/core@sha256:3d80808f5246bec33b0ba1c13c11ae5639fb322520b4781a8ca8e061e3817cf9
+    # .NET sample web application (MIT), non-root, listens on 8080.
+    - name: web
+      source: mcr.microsoft.com/dotnet/samples@sha256:9628a62d214f693b20697c010ba90288a7b2ba0961ece490526e7a51d5a83877
+  setup:
+    operations:
+      - type: kubernetes.apply
+        params:
+          manifest: manifests/app.yaml
+      - type: expectInitialState
+        params:
+          condition: podEvent
+          reason: Unhealthy
+          pattern: 'cannot reach the stock service: curl exit 28\b'
+          timeoutSeconds: 600
+  validation:
+    checks:
+      - id: application-ready
+        title: Application ready
+        type: kubernetes.workloadReady
+        points: 40
+        required: true
+        params:
+          image: app
+          timeoutSeconds: 90
+      - id: only-the-tills
+        title: Only the tills reach the stock
+        type: kubernetes.networkPolicy
+        points: 40
+        required: true
+        params:
+          deployment: stock
+          port: 8080
+      - id: default-deny
+        title: Namespace still closed by default
+        type: kubernetes.unchanged
+        points: 20
+        required: true
+        params:
+          kind: NetworkPolicy
+          name: default-deny
+  documents:
+    challenge: challenge.md
+    hints: hints.md
+    solution: solution.md

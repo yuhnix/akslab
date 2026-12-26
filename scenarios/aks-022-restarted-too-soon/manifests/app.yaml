@@ -1,0 +1,94 @@
+# Placeholders are filled in by the engine from verified session outputs, see
+# docs/scenario-authoring.md. The application writes its own state to a file that
+# the readiness probe prints, so `kubectl describe pod` shows what is wrong.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: akslab-app
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: route-planner
+  namespace: akslab-app
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: route-planner
+  namespace: akslab-app
+  labels:
+    app.kubernetes.io/name: route-planner
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: route-planner
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: route-planner
+    spec:
+      serviceAccountName: route-planner
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654
+        runAsGroup: 1654
+        fsGroup: 1654
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: ${image.app}
+          command: [/bin/sh, -c]
+          args:
+            - |
+              say() {
+                echo "$1" >/run/app/status.new
+                mv /run/app/status.new /run/app/status
+                echo "$1"
+              }
+              say "loading the road map, this takes about a minute"
+              sleep 60
+              while true; do
+                date +%s >/run/app/alive
+                say "ok: planning routes"
+                sleep 10
+              done
+          livenessProbe:
+            exec:
+              command: [/bin/sh, -c, "test -s /run/app/alive && test $(( $(date +%s) - $(cat /run/app/alive) )) -lt 30 || { echo no sign of life; exit 1; }"]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            exec:
+              command: [/bin/sh, -c, "cat /run/app/status; grep -q '^ok' /run/app/status"]
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 2
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 200m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: run
+              mountPath: /run/app
+      volumes:
+        - name: run
+          emptyDir: {}

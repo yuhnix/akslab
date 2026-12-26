@@ -1,0 +1,80 @@
+apiVersion: akslab.io/v1alpha1
+kind: Scenario
+metadata:
+  id: aks-018
+  version: 0.1.0
+  title: No Space Left
+  category: storage
+  difficulty: beginner
+  mode: break-fix
+  status: experimental
+  summary: >-
+    An order system runs, but it can no longer save new orders. The old orders on its
+    disk are the only copy. Give the system room again without losing anything.
+spec:
+  estimatedMinutes: 20
+  backends: [terraform, bicep]
+  prerequisites:
+    providers:
+      - Microsoft.ContainerService
+      - Microsoft.Compute
+      - Microsoft.Network
+      - Microsoft.ManagedIdentity
+      - Microsoft.Storage
+    minimumSystemNodes: 1
+    nodeOsDiskSizeGb: 64
+    approvedNodeSkus: [Standard_D4as_v5, Standard_D4as_v6]
+  infrastructure:
+    terraform: terraform
+    bicep: bicep/main.bicep
+    summary: AKS (Free tier, one system node) and a small managed disk
+  limits:
+    defaultTtlMinutes: 120
+    maximumTtlMinutes: 240
+    costClass: basic
+  pricing:
+    profile: aks-disk
+    assumptions:
+      internetEgressGiB: 1
+      loadBalancerDataGiB: 1
+  workload:
+    namespace: akslab-app
+    deployment: orders
+    serviceAccount: orders
+    replicas: 1
+  images:
+    # Azure Linux base image with a shell and curl; runs without root.
+    - name: app
+      source: mcr.microsoft.com/azurelinux/base/core@sha256:3d80808f5246bec33b0ba1c13c11ae5639fb322520b4781a8ca8e061e3817cf9
+  setup:
+    operations:
+      - type: kubernetes.apply
+        params:
+          manifest: manifests/app.yaml
+      - type: expectInitialState
+        params:
+          condition: podEvent
+          reason: Unhealthy
+          pattern: 'cannot save new orders: no space left'
+          timeoutSeconds: 600
+  validation:
+    checks:
+      - id: application-ready
+        title: Application ready
+        type: kubernetes.workloadReady
+        points: 50
+        required: true
+        params:
+          image: app
+          timeoutSeconds: 90
+      - id: disk-kept
+        title: Same disk, more room
+        type: kubernetes.volumeKept
+        points: 50
+        required: true
+        params:
+          minGiB: 2
+  documents:
+    challenge: challenge.md
+    hints: hints.md
+    solution: solution.md

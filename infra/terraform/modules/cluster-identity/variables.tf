@@ -18,7 +18,7 @@ variable "tags" {
   type = map(string)
 }
 
-# Resource IDs of the networks and route tables, by a name known at plan time.
+# Resource IDs of the networks, subnets and route tables, by a name known at plan time.
 variable "network_scopes" {
   type = map(string)
 }

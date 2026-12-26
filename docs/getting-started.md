@@ -63,7 +63,7 @@ deployment, at a new cost.
 
 `akslab list` shows the other scenarios. Two things to know beforehand:
 
-- AKS-004 needs the provider `Microsoft.KeyVault`: `az provider register -n Microsoft.KeyVault`.
+- AKS-004 and AKS-031 need the provider `Microsoft.KeyVault`: `az provider register -n Microsoft.KeyVault`.
 - AKS-009 and AKS-010 need `allowExpensiveProfiles: true` under `safety` in
   `config.yaml`, and the Azure CLI extension `azure-firewall`.
 

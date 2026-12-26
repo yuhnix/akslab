@@ -13,7 +13,7 @@ on:
       scenario:
         description: Scenario to test (009 and 010 need allowExpensiveProfiles in the configuration)
         type: choice
-        options: [aks-001, aks-002, aks-003, aks-004, aks-005, aks-006, aks-007, aks-008, aks-009, aks-010, aks-011, aks-012, aks-013]
+        options: [aks-001, aks-002, aks-003, aks-004, aks-005, aks-006, aks-007, aks-008, aks-009, aks-010, aks-011, aks-012, aks-013, aks-015, aks-016, aks-017, aks-018, aks-019, aks-020, aks-021, aks-022, aks-023, aks-024, aks-025, aks-026, aks-027, aks-028, aks-029, aks-030, aks-031, aks-032]
       confirm:
         description: Type "deploy paid resources" to continue
         required: true

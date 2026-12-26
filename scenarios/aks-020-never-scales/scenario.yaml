@@ -1,0 +1,83 @@
+apiVersion: akslab.io/v1alpha1
+kind: Scenario
+metadata:
+  id: aks-020
+  version: 0.1.0
+  title: The Autoscaler That Stands Still
+  category: scheduling
+  difficulty: intermediate
+  mode: break-fix
+  status: experimental
+  summary: >-
+    A ticket shop should get more copies when it is busy. The settings are there, but
+    during the last rush nothing happened. Find out what the autoscaler is missing.
+spec:
+  estimatedMinutes: 30
+  backends: [terraform, bicep]
+  prerequisites:
+    providers:
+      - Microsoft.ContainerService
+      - Microsoft.Compute
+      - Microsoft.Network
+      - Microsoft.ManagedIdentity
+      - Microsoft.Storage
+    minimumSystemNodes: 1
+    nodeOsDiskSizeGb: 64
+    approvedNodeSkus: [Standard_D4as_v5, Standard_D4as_v6]
+  infrastructure:
+    terraform: terraform
+    bicep: bicep/main.bicep
+    summary: AKS (Free tier, one system node) with one web application
+  limits:
+    defaultTtlMinutes: 120
+    maximumTtlMinutes: 240
+    costClass: basic
+  pricing:
+    profile: aks-basic
+    assumptions:
+      internetEgressGiB: 1
+      loadBalancerDataGiB: 1
+  workload:
+    namespace: akslab-app
+    deployment: tickets
+    serviceAccount: tickets
+    replicas: 2
+  images:
+    # .NET sample web application (MIT), non-root, listens on 8080.
+    - name: app
+      source: mcr.microsoft.com/dotnet/samples@sha256:9628a62d214f693b20697c010ba90288a7b2ba0961ece490526e7a51d5a83877
+  setup:
+    operations:
+      - type: kubernetes.apply
+        params:
+          manifest: manifests/app.yaml
+      - type: expectInitialState
+        params:
+          condition: autoscalerBlind
+          pattern: missing request for cpu
+          timeoutSeconds: 900
+  validation:
+    checks:
+      - id: scales
+        title: Autoscaler works as agreed
+        type: kubernetes.autoscaler
+        points: 60
+        required: true
+        params:
+          minReplicas: 2
+          maxReplicas: 5
+          percent: 70
+          timeoutSeconds: 300
+      - id: application-ready
+        title: Application ready
+        type: kubernetes.workloadReady
+        points: 40
+        required: true
+        params:
+          image: app
+          timeoutSeconds: 90
+          allowMoreReplicas: true
+  documents:
+    challenge: challenge.md
+    hints: hints.md
+    solution: solution.md

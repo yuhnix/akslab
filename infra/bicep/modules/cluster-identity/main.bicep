@@ -6,6 +6,8 @@ param name string
 param location string
 param tags object
 param virtualNetworkName string
+@description('Limits the role to one subnet. Empty for the whole network.')
+param subnetName string = ''
 @description('Empty when the cluster does not use a route table.')
 param routeTableName string = ''
 
@@ -22,13 +24,28 @@ resource vnet 'Microsoft.Network/virtualNetworks@2024-05-01' existing = {
   name: virtualNetworkName
 }
 
+resource subnet 'Microsoft.Network/virtualNetworks/subnets@2024-05-01' existing = if (!empty(subnetName)) {
+  parent: vnet
+  name: empty(subnetName) ? 'unused' : subnetName
+}
+
 resource routeTable 'Microsoft.Network/routeTables@2024-05-01' existing = if (!empty(routeTableName)) {
   name: empty(routeTableName) ? 'unused' : routeTableName
 }
 
-resource onNetwork 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+resource onNetwork 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (empty(subnetName)) {
   name: guid(vnet.id, identity.id, networkContributorRole)
   scope: vnet
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', networkContributorRole)
+    principalId: identity.properties.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+resource onSubnet 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(subnetName)) {
+  name: guid(vnet.id, subnetName, identity.id, networkContributorRole)
+  scope: subnet
   properties: {
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', networkContributorRole)
     principalId: identity.properties.principalId
@@ -47,3 +64,6 @@ resource onRouteTable 'Microsoft.Authorization/roleAssignments@2022-04-01' = if 
 }
 
 output resourceId string = identity.id
+output name string = identity.name
+output clientId string = identity.properties.clientId
+output principalId string = identity.properties.principalId

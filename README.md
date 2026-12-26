@@ -8,7 +8,7 @@ removes everything.
 > [!WARNING]
 > **Pre-release.** Everything that can be tested without Azure is tested. No
 > scenario has been accepted on live Azure yet, so all are marked `experimental` and
-> there is no release. AKS-002 to AKS-013 have never been deployed at all. See
+> there is no release. Only AKS-001 and AKS-014 have been deployed at all. See
 > [what is verified](#what-is-verified).
 
 > [!IMPORTANT]
@@ -103,6 +103,24 @@ The tutorial needs no `--iac`: `akslab start aks-014`. `akslab --help` lists eve
 | AKS-012 | Only on Sunday Night | operations | request | intermediate | EUR 1.00 |
 | AKS-013 | Partners Only | networking | request | intermediate | EUR 1.00 |
 | AKS-014 | Your First Cluster | operations | tutorial | beginner | EUR 1.30 |
+| AKS-015 | The Empty Menu Board | networking | incident | beginner | EUR 1.00 |
+| AKS-016 | Month-End Crash | operations | incident | beginner | EUR 1.00 |
+| AKS-017 | The Missing Replica | scheduling | incident | beginner | EUR 1.00 |
+| AKS-018 | No Space Left | storage | incident | beginner | EUR 1.00 |
+| AKS-019 | The Silent Tills | networking | incident | intermediate | EUR 1.00 |
+| AKS-020 | The Autoscaler That Stands Still | scheduling | incident | intermediate | EUR 1.00 |
+| AKS-021 | The Blind Status Board | identity | incident | intermediate | EUR 1.00 |
+| AKS-022 | Restarted Too Soon | operations | incident | intermediate | EUR 1.00 |
+| AKS-023 | After the Move | networking | incident | advanced | EUR 1.40 |
+| AKS-024 | The Lost Database Name | networking | incident | advanced | EUR 1.00 |
+| AKS-025 | Nothing New Starts | operations | incident | advanced | EUR 1.00 |
+| AKS-026 | Waiting for an Address | identity | incident | advanced | EUR 1.10 |
+| AKS-027 | Every Night at Two | scheduling | request | beginner | EUR 1.00 |
+| AKS-028 | A Corner for Trainees | operations | request | beginner | EUR 1.00 |
+| AKS-029 | Ready for Black Friday | scheduling | request | intermediate | EUR 1.00 |
+| AKS-030 | A Copy to Practice On | storage | request | intermediate | EUR 1.00 |
+| AKS-031 | The Password as a File | identity | request | advanced | EUR 1.00 |
+| AKS-032 | One Datacenter Down | scheduling | request | advanced | EUR 1.90 |
 
 In an *incident* something is broken. In a *request* everything works, and a customer
 wants something new: you choose the design, and the running application must stay healthy.
@@ -111,7 +129,7 @@ explained steps that are checked one by one. New to AKS? Begin there, in the
 [web interface](#web-interface).
 
 Estimates are for a lifetime of two hours, or three for AKS-007, AKS-010 and
-AKS-014 (`--ttl 3h`), in West Europe on 25 December 2026, including 21% tax and a cleanup margin. AKS-009 and
+AKS-014 (`--ttl 3h`), in West Europe on 25 and 26 December 2026, including 21% tax and a cleanup margin. AKS-009 and
 AKS-010 contain a firewall and are refused until you
 [allow expensive profiles](docs/cost-and-safety.md#limits).
 
@@ -137,6 +155,7 @@ Details, limits and the emergency procedure: [cost and safety](docs/cost-and-saf
 | AKS-014: the tutorial, from an empty group to a public web page, and its removal | simulated | done once, 100/100 (2026-12-25) |
 | AKS-001: fault, validation, forbidden workarounds | simulated | fault and pre-repair score (15/100) shown; repair and workarounds **not yet** |
 | AKS-002 to AKS-013: the same | simulated | **not yet** |
+| AKS-015 to AKS-032: the same | simulated; eleven of them (015 to 017, 019 to 022, 025, 027 to 029) also on a local Kubernetes cluster, from the starting state to 100/100 with the commands in `solution.md` | **not yet** |
 | Expiry service: script against simulated Azure, registry against Azurite | tested | installed, sweeping, uninstalled and installed again; removal of an expired lab **not yet** |
 | Real cost compared with the estimate | – | **not yet** |
 

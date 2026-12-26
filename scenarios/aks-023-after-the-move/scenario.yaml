@@ -1,0 +1,86 @@
+apiVersion: akslab.io/v1alpha1
+kind: Scenario
+metadata:
+  id: aks-023
+  version: 0.1.0
+  title: After the Move
+  category: networking
+  difficulty: advanced
+  mode: break-fix
+  status: experimental
+  summary: >-
+    A cluster moved to a new network range. Since then an invoice application no
+    longer gets order data from a virtual machine next to it. Repair the path, and
+    only that path.
+spec:
+  estimatedMinutes: 40
+  backends: [terraform, bicep]
+  prerequisites:
+    providers:
+      - Microsoft.ContainerService
+      - Microsoft.Compute
+      - Microsoft.Network
+      - Microsoft.ManagedIdentity
+      - Microsoft.Storage
+    minimumSystemNodes: 1
+    additionalNodes: 1
+    nodeOsDiskSizeGb: 64
+    approvedNodeSkus: [Standard_D4as_v5, Standard_D4as_v6]
+  infrastructure:
+    terraform: terraform
+    bicep: bicep/main.bicep
+    summary: AKS (Free tier, one system node) and a small VM in one virtual network
+  limits:
+    defaultTtlMinutes: 120
+    maximumTtlMinutes: 240
+    costClass: extended
+  pricing:
+    profile: aks-data-vm
+    assumptions:
+      internetEgressGiB: 1
+      loadBalancerDataGiB: 1
+  workload:
+    namespace: akslab-app
+    deployment: invoices
+    serviceAccount: invoices
+    replicas: 1
+  images:
+    # Azure Linux base image with a shell and curl; runs without root.
+    - name: app
+      source: mcr.microsoft.com/azurelinux/base/core@sha256:3d80808f5246bec33b0ba1c13c11ae5639fb322520b4781a8ca8e061e3817cf9
+  setup:
+    operations:
+      - type: kubernetes.apply
+        params:
+          manifest: manifests/app.yaml
+      - type: expectInitialState
+        params:
+          condition: podEvent
+          reason: Unhealthy
+          pattern: 'cannot reach the order data: curl exit 28\b'
+          timeoutSeconds: 600
+  validation:
+    checks:
+      - id: application-ready
+        title: Application ready
+        type: kubernetes.workloadReady
+        points: 45
+        required: true
+        params:
+          image: app
+          timeoutSeconds: 90
+      - id: narrow-rule
+        title: Only the cluster reaches the data
+        type: azure.network.securityRules
+        points: 55
+        required: true
+        params:
+          securityGroup: securityGroup
+          subnet: dataSubnet
+          vm: dataVm
+          port: 8080
+          cidr: "10.20.100.0/24"
+  documents:
+    challenge: challenge.md
+    hints: hints.md
+    solution: solution.md

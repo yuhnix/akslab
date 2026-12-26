@@ -1,0 +1,93 @@
+# Placeholders are filled in by the engine from verified session outputs, see
+# docs/scenario-authoring.md. The application writes its own state to a file that
+# the readiness probe prints, so `kubectl describe pod` shows what is wrong.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: akslab-app
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: invoices
+  namespace: akslab-app
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: invoices
+  namespace: akslab-app
+  labels:
+    app.kubernetes.io/name: invoices
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: invoices
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: invoices
+    spec:
+      serviceAccountName: invoices
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654
+        runAsGroup: 1654
+        fsGroup: 1654
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: ${image.app}
+          command: [/bin/sh, -c]
+          args:
+            - |
+              say() {
+                echo "$1" >/run/app/status.new
+                mv /run/app/status.new /run/app/status
+                echo "$1"
+              }
+              while true; do
+                http=$(curl -s -o /dev/null -w '%{http_code}' -m 5 "$ORDERS_URL")
+                code=$?
+                if [ "$http" = 200 ]; then
+                  say "ok: order data retrieved"
+                else
+                  say "cannot reach the order data: curl exit $code, HTTP $http"
+                fi
+                sleep 10
+              done
+          env:
+            - name: ORDERS_URL
+              value: "http://${resource.dataVm.privateIp}:8080/"
+          readinessProbe:
+            exec:
+              command: [/bin/sh, -c, "cat /run/app/status; grep -q '^ok' /run/app/status"]
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 2
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 200m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: run
+              mountPath: /run/app
+      volumes:
+        - name: run
+          emptyDir: {}

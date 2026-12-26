@@ -11,13 +11,18 @@ import (
 	"strings"
 	"time"
 
+	admissionv1 "k8s.io/api/admissionregistration/v1"
 	appsv1 "k8s.io/api/apps/v1"
+	autoscalingv2 "k8s.io/api/autoscaling/v2"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	policyv1 "k8s.io/api/policy/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	storagev1 "k8s.io/api/storage/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/yaml"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/scheme"
@@ -84,33 +89,57 @@ func Render(manifest []byte, values map[string]string) ([]byte, error) {
 	return out, nil
 }
 
+// Objects outside the scenario namespace that a manifest may contain, next to its
+// Namespace and StorageClasses.
+const (
+	dnsNamespace = "kube-system"
+	dnsConfig    = "coredns-custom" // AKS reads settings for its DNS service from it
+	webhookName  = "akslab-"
+)
+
 // Apply creates the objects of a trusted manifest. Only a few kinds are accepted,
-// and only inside the scenario namespace, except for a StorageClass.
+// and with a few exceptions only inside the scenario namespace.
 func Apply(ctx context.Context, c kubernetes.Interface, manifest []byte, namespace string) error {
 	objects, err := Decode(manifest, namespace)
 	if err != nil {
 		return err
 	}
+	opts := metav1.CreateOptions{}
 	for _, o := range objects {
 		var err error
 		switch o := o.(type) {
 		case *corev1.Namespace:
-			_, err = c.CoreV1().Namespaces().Create(ctx, o, metav1.CreateOptions{})
+			_, err = c.CoreV1().Namespaces().Create(ctx, o, opts)
 		case *corev1.ServiceAccount:
-			_, err = c.CoreV1().ServiceAccounts(namespace).Create(ctx, o, metav1.CreateOptions{})
-			// Kubernetes only creates the "default" account itself.
+			_, err = c.CoreV1().ServiceAccounts(namespace).Create(ctx, o, opts)
 		case *corev1.ConfigMap:
-			_, err = c.CoreV1().ConfigMaps(namespace).Create(ctx, o, metav1.CreateOptions{})
+			if _, err = c.CoreV1().ConfigMaps(o.Namespace).Create(ctx, o, opts); apierrors.IsAlreadyExists(err) && o.Namespace == dnsNamespace {
+				err = fillDNSSettings(ctx, c, o.Data) // AKS ships this one, empty
+			}
 		case *corev1.Service:
-			_, err = c.CoreV1().Services(namespace).Create(ctx, o, metav1.CreateOptions{})
+			_, err = c.CoreV1().Services(namespace).Create(ctx, o, opts)
+		case *corev1.ResourceQuota:
+			_, err = c.CoreV1().ResourceQuotas(namespace).Create(ctx, o, opts)
 		case *appsv1.Deployment:
-			_, err = c.AppsV1().Deployments(namespace).Create(ctx, o, metav1.CreateOptions{})
+			_, err = c.AppsV1().Deployments(namespace).Create(ctx, o, opts)
+		case *autoscalingv2.HorizontalPodAutoscaler:
+			_, err = c.AutoscalingV2().HorizontalPodAutoscalers(namespace).Create(ctx, o, opts)
 		case *corev1.PersistentVolumeClaim:
-			_, err = c.CoreV1().PersistentVolumeClaims(namespace).Create(ctx, o, metav1.CreateOptions{})
+			_, err = c.CoreV1().PersistentVolumeClaims(namespace).Create(ctx, o, opts)
 		case *policyv1.PodDisruptionBudget:
-			_, err = c.PolicyV1().PodDisruptionBudgets(namespace).Create(ctx, o, metav1.CreateOptions{})
+			_, err = c.PolicyV1().PodDisruptionBudgets(namespace).Create(ctx, o, opts)
+		case *networkingv1.NetworkPolicy:
+			_, err = c.NetworkingV1().NetworkPolicies(namespace).Create(ctx, o, opts)
+		case *rbacv1.Role:
+			_, err = c.RbacV1().Roles(namespace).Create(ctx, o, opts)
+		case *rbacv1.RoleBinding:
+			_, err = c.RbacV1().RoleBindings(namespace).Create(ctx, o, opts)
 		case *storagev1.StorageClass:
-			_, err = c.StorageV1().StorageClasses().Create(ctx, o, metav1.CreateOptions{})
+			_, err = c.StorageV1().StorageClasses().Create(ctx, o, opts)
+		case *admissionv1.ValidatingWebhookConfiguration:
+			if _, err = c.AdmissionregistrationV1().ValidatingWebhookConfigurations().Create(ctx, o, opts); err == nil {
+				err = sleep(ctx) // the API server needs a moment before it obeys
+			}
 		}
 		if err != nil && !apierrors.IsAlreadyExists(err) {
 			return fmt.Errorf("apply manifest: %w", err)
@@ -146,14 +175,59 @@ func Decode(manifest []byte, namespace string) ([]metav1.Object, error) {
 			out = append(out, o)
 		case *storagev1.StorageClass: // cluster-scoped
 			out = append(out, o)
-		case *corev1.ServiceAccount, *corev1.ConfigMap, *corev1.Service, *corev1.PersistentVolumeClaim, *policyv1.PodDisruptionBudget, *appsv1.Deployment:
+		case *admissionv1.ValidatingWebhookConfiguration:
+			if !strings.HasPrefix(o.Name, webhookName) || slices.ContainsFunc(o.Webhooks, func(w admissionv1.ValidatingWebhook) bool { return !onlyNamespace(w.NamespaceSelector, namespace) }) {
+				return nil, fmt.Errorf("webhook configuration %q reaches further than namespace %q", o.Name, namespace)
+			}
+			out = append(out, o)
+		case *corev1.ServiceAccount, *corev1.ConfigMap, *corev1.Service, *corev1.ResourceQuota, *corev1.PersistentVolumeClaim, *policyv1.PodDisruptionBudget, *appsv1.Deployment,
+			*autoscalingv2.HorizontalPodAutoscaler, *networkingv1.NetworkPolicy, *rbacv1.Role, *rbacv1.RoleBinding:
 			m := o.(metav1.Object)
-			if m.GetNamespace() != namespace {
+			_, config := o.(*corev1.ConfigMap)
+			if m.GetNamespace() != namespace && (!config || m.GetNamespace() != dnsNamespace || m.GetName() != dnsConfig) {
 				return nil, fmt.Errorf("manifest object %s/%s is outside namespace %q", kind.Kind, m.GetName(), namespace)
 			}
 			out = append(out, m)
 		default:
 			return nil, fmt.Errorf("manifest kind %s is not allowed", kind.Kind)
+		}
+	}
+}
+
+// onlyNamespace reports whether a selector matches one namespace by its name.
+func onlyNamespace(s *metav1.LabelSelector, namespace string) bool {
+	return s != nil && s.MatchLabels[corev1.LabelMetadataName] == namespace
+}
+
+func fillDNSSettings(ctx context.Context, c kubernetes.Interface, data map[string]string) error {
+	api := c.CoreV1().ConfigMaps(dnsNamespace)
+	cm, err := api.Get(ctx, dnsConfig, metav1.GetOptions{})
+	if err != nil {
+		return err
+	}
+	cm.Data = data
+	_, err = api.Update(ctx, cm, metav1.UpdateOptions{})
+	return err
+}
+
+// RestartDNS restarts the DNS service of the cluster, which is how AKS makes it read
+// new settings, and waits until every replica is new.
+func RestartDNS(ctx context.Context, c kubernetes.Interface) error {
+	api := c.AppsV1().Deployments(dnsNamespace)
+	patch := fmt.Sprintf(`{"spec":{"template":{"metadata":{"annotations":{"kubectl.kubernetes.io/restartedAt":%q}}}}}`, time.Now().UTC().Format(time.RFC3339))
+	if _, err := api.Patch(ctx, "coredns", types.StrategicMergePatchType, []byte(patch), metav1.PatchOptions{}); err != nil {
+		return fmt.Errorf("restart the DNS service: %w", err)
+	}
+	for {
+		d, err := api.Get(ctx, "coredns", metav1.GetOptions{})
+		if err != nil {
+			return err
+		}
+		if st := d.Status; st.ObservedGeneration >= d.Generation && st.UpdatedReplicas == st.Replicas && st.AvailableReplicas == st.Replicas && st.Replicas > 0 {
+			return nil
+		}
+		if err := sleep(ctx); err != nil {
+			return fmt.Errorf("the DNS service did not restart: %w", err)
 		}
 	}
 }

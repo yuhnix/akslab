@@ -53,3 +53,17 @@ func stripComments(raw []byte) []byte {
 	}
 	return bytes.Join(out, nil)
 }
+
+// All renders every manifest that setup applies, as one document stream: the
+// environment as the scenario shipped it.
+func All(sc *catalog.Scenario, out session.Outputs, location string) ([]byte, error) {
+	var all [][]byte
+	for _, file := range sc.Manifests() {
+		raw, err := Render(sc, out, location, file, "")
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, raw)
+	}
+	return bytes.Join(all, []byte("\n---\n")), nil
+}

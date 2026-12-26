@@ -2,7 +2,6 @@ package kubernetes
 
 import (
 	"context"
-	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -74,16 +73,7 @@ func PodReady(p corev1.Pod) bool {
 
 // Original returns the Deployment as the scenario shipped it.
 func Original(manifest []byte, namespace, name string) (*appsv1.Deployment, error) {
-	objects, err := Decode(manifest, namespace)
-	if err != nil {
-		return nil, err
-	}
-	for _, o := range objects {
-		if d, ok := o.(*appsv1.Deployment); ok && d.Name == name {
-			return d, nil
-		}
-	}
-	return nil, fmt.Errorf("manifest has no Deployment %q", name)
+	return Shipped[*appsv1.Deployment](manifest, namespace, name)
 }
 
 // WorkloadChanges lists the parts of a Deployment that decide what the application

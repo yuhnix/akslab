@@ -53,6 +53,11 @@ const uses = {
   'aks-005': ['network', 'aks'], 'aks-006': ['ns', 'identity', 'aks'], 'aks-007': ['aks', 'nodes'], 'aks-008': ['vm', 'network', 'aks'],
   'aks-009': ['firewall', 'aks'], 'aks-010': ['network', 'firewall', 'vm', 'aks'], 'aks-011': ['pvc', 'aks'], 'aks-012': ['aks'],
   'aks-013': ['svc', 'aks'], 'aks-014': ['aks', 'network', 'identity', 'deploy', 'address'],
+  'aks-015': ['pod', 'aks'], 'aks-016': ['pod', 'aks'], 'aks-017': ['deploy', 'aks'], 'aks-018': ['disk', 'aks'],
+  'aks-019': ['network', 'aks'], 'aks-020': ['deploy', 'aks'], 'aks-021': ['role', 'aks'], 'aks-022': ['pod', 'aks'],
+  'aks-023': ['vm', 'network', 'aks'], 'aks-024': ['network', 'aks'], 'aks-025': ['pod', 'aks'], 'aks-026': ['svc', 'network', 'aks'],
+  'aks-027': ['pod', 'aks'], 'aks-028': ['ns', 'aks'], 'aks-029': ['deploy', 'aks'], 'aks-030': ['disk', 'aks'],
+  'aks-031': ['vault', 'identity', 'aks'], 'aks-032': ['nodes', 'aks'],
 };
 const stepProducts = { 'aks-014': ['network', 'identity', 'aks', 'role', 'deploy', 'address'] };
 const usesOf = (id) => uses[id] || ['aks'];

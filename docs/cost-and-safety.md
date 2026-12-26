@@ -46,7 +46,7 @@ often a day behind.
 2. the janitor, within about an hour after expiry, with your computer off, or
 3. `akslab cleanup`, from any computer with the same configuration and sign-in.
 
-A key vault (AKS-004) remains in Azure's list of deleted vaults, at no cost. `destroy`
+A key vault (AKS-004, AKS-031) remains in Azure's list of deleted vaults, at no cost. `destroy`
 and `cleanup` purge it. After removal by the janitor it stays there for seven days.
 
 All three use the registry in your subscription and check ownership before they

@@ -1,0 +1,113 @@
+# Placeholders are filled in by the engine from verified session outputs, see
+# docs/scenario-authoring.md. The application writes its own state to a file that
+# the readiness probe prints, so `kubectl describe pod` shows what is wrong.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: akslab-app
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: orders
+  namespace: akslab-app
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: orders-data
+  namespace: akslab-app
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: managed-csi
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orders
+  namespace: akslab-app
+  labels:
+    app.kubernetes.io/name: orders
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: orders
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: orders
+    spec:
+      serviceAccountName: orders
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654
+        runAsGroup: 1654
+        fsGroup: 1654
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: ${image.app}
+          command: [/bin/sh, -c]
+          args:
+            - |
+              say() {
+                echo "$1" >/run/app/status.new
+                mv /run/app/status.new /run/app/status
+                echo "$1"
+              }
+              # Years of orders, in one go. The archive is written only once.
+              if [ ! -f /data/archive ]; then
+                say "writing the archive"
+                head -c 2G /dev/zero >/data/archive 2>/dev/null
+              fi
+              while true; do
+                if head -c 1M /dev/zero >/data/orders.new 2>/dev/null; then
+                  say "ok: new orders are saved"
+                else
+                  say "cannot save new orders: no space left in /data"
+                fi
+                rm -f /data/orders.new
+                sleep 10
+              done
+          readinessProbe:
+            exec:
+              command: [/bin/sh, -c, "cat /run/app/status; grep -q '^ok' /run/app/status"]
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 2
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 200m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: run
+              mountPath: /run/app
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: run
+          emptyDir: {}
+        - name: data
+          persistentVolumeClaim:
+            claimName: orders-data

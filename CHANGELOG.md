@@ -20,6 +20,12 @@ First implementation. Not accepted on live Azure.
 - Customer requests, a new kind of scenario in which nothing is broken: AKS-011 (shared
   storage), AKS-012 (automatic updates in a maintenance window) and AKS-013 (a fixed
   public address for one partner).
+- Eighteen more scenarios, AKS-015 to AKS-032. Twelve incidents: a Service without Pods, memory
+  limits, quotas, a full disk, network policies, autoscaling, Kubernetes roles, health
+  probes, network security groups, cluster DNS, admission webhooks and internal load
+  balancers. Six customer requests: a nightly job, a limited namespace, autoscaling, a copy
+  of a disk, vault secrets as files and availability zones.
+- Clusters can enforce network policies, with Azure CNI powered by Cilium.
 - Ten other scenarios, AKS-001 to AKS-010, all `experimental`: registry access, disks, node
   pools, workload identity, address space, namespace access, upgrades, private
   clusters, firewall egress and hub-and-spoke networks.

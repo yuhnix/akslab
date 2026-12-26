@@ -23,6 +23,8 @@ param identityId string = ''
 @description('"overlay", or empty to give Pods addresses from the node subnet.')
 param networkPluginMode string = 'overlay'
 param outboundType string = 'loadBalancer'
+@description('Whether the cluster enforces Kubernetes network policies.')
+param networkPolicy bool = false
 param maxPods int?
 param criticalAddonsOnly bool = false
 param workloadIdentity bool = false
@@ -117,6 +119,9 @@ resource aks 'Microsoft.ContainerService/managedClusters@2025-10-01' = {
       networkPluginMode: empty(networkPluginMode) ? null : networkPluginMode
       loadBalancerSku: 'standard'
       outboundType: outboundType
+      // Cilium enforces network policies. Without it AKS accepts and ignores them.
+      networkDataplane: networkPolicy ? 'cilium' : 'azure'
+      networkPolicy: networkPolicy ? 'cilium' : null
       loadBalancerProfile: outboundType == 'loadBalancer' ? {
         managedOutboundIPs: {
           count: 1

@@ -138,7 +138,7 @@
       "additionalProperties": false,
       "required": ["type", "params"],
       "properties": {
-        "type": { "enum": ["acr.assertNoPullGrant", "acr.importImage", "keyvault.putSecret", "kubernetes.apply", "expectInitialState"] },
+        "type": { "enum": ["acr.assertNoPullGrant", "acr.importImage", "keyvault.putSecret", "kubernetes.apply", "kubernetes.restartDNS", "expectInitialState"] },
         "params": { "type": "object" }
       },
       "allOf": [
@@ -185,6 +185,10 @@
           }
         },
         {
+          "if": { "properties": {"type": {"const": "kubernetes.restartDNS"}} },
+          "then": { "properties": { "params": {"additionalProperties": false} } }
+        },
+        {
           "if": { "properties": {"type": {"const": "expectInitialState"}} },
           "then": {
             "properties": {
@@ -192,17 +196,28 @@
                 "additionalProperties": false,
                 "required": ["condition", "timeoutSeconds"],
                 "properties": {
-                  "condition": { "enum": ["registryAuthenticationFailure", "podEvent", "groupEmpty", "workloadHealthy", "disruptionBlocked", "subnetExhausted", "managementPathBroken"] },
+                  "condition": { "enum": ["registryAuthenticationFailure", "podEvent", "groupEmpty", "workloadHealthy", "disruptionBlocked", "subnetExhausted", "managementPathBroken", "replicasRefused", "outOfMemory", "autoscalerBlind", "addressRefused"] },
                   "timeoutSeconds": { "$ref": "#/$defs/timeoutSeconds" },
                   "reason": { "enum": ["Unhealthy", "FailedScheduling"] },
                   "pattern": { "type": "string", "minLength": 3, "maxLength": 200 },
-                  "vm": { "$ref": "#/$defs/resourceKey" }
+                  "vm": { "$ref": "#/$defs/resourceKey" },
+                  "service": { "$ref": "#/$defs/k8sName" }
                 },
                 "allOf": [
                   {
                     "if": { "properties": {"condition": {"const": "podEvent"}} },
                     "then": { "required": ["reason", "pattern"] },
-                    "else": { "not": {"anyOf": [{"required": ["reason"]}, {"required": ["pattern"]}]} }
+                    "else": { "not": {"required": ["reason"]} }
+                  },
+                  {
+                    "if": { "properties": {"condition": {"enum": ["podEvent", "replicasRefused", "autoscalerBlind", "addressRefused"]}} },
+                    "then": { "required": ["pattern"] },
+                    "else": { "not": {"required": ["pattern"]} }
+                  },
+                  {
+                    "if": { "properties": {"condition": {"const": "addressRefused"}} },
+                    "then": { "required": ["service"] },
+                    "else": { "not": {"required": ["service"]} }
                   },
                   {
                     "if": { "properties": {"condition": {"const": "managementPathBroken"}} },
@@ -262,7 +277,27 @@
             "azure.firewall.applicationRule",
             "azure.firewall.networkRule",
             "azure.aks.egressPath",
-            "azure.network.transit"
+            "azure.network.transit",
+            "kubernetes.unchanged",
+            "kubernetes.serviceReaches",
+            "kubernetes.memoryLimit",
+            "kubernetes.volumeKept",
+            "kubernetes.networkPolicy",
+            "kubernetes.autoscaler",
+            "kubernetes.permissions",
+            "kubernetes.livenessProbe",
+            "kubernetes.cronJob",
+            "kubernetes.cronJobRan",
+            "kubernetes.namespaceQuota",
+            "kubernetes.namespaceDefaults",
+            "kubernetes.podSecurity",
+            "kubernetes.volumeCopy",
+            "kubernetes.secretVolume",
+            "kubernetes.zoneSpread",
+            "azure.network.securityRules",
+            "azure.network.internalAddress",
+            "kubernetes.webhooks",
+            "azure.disk.snapshot"
           ]
         },
         "points": { "type": "integer", "minimum": 1, "maximum": 100 },
@@ -323,7 +358,7 @@
                   "azure.aks.subnetHeadroom",
                   "azure.aks.healthy",
                   "azure.aks.upgraded",
-                  "azure.aks.private"
+                  "azure.aks.private", "kubernetes.webhooks", "azure.disk.snapshot"
                 ]
               }
             }
@@ -544,6 +579,281 @@
                   "subnet": { "$ref": "#/$defs/resourceKey" },
                   "vm": { "$ref": "#/$defs/resourceKey" },
                   "firewall": { "$ref": "#/$defs/resourceKey" }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "kubernetes.unchanged"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["kind", "name"],
+                "properties": {
+                  "kind": {"enum": ["Deployment", "ResourceQuota", "NetworkPolicy", "DNSEntry"]},
+                  "name": {"type": "string", "pattern": "^[a-z0-9][a-z0-9.-]*$"}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "kubernetes.serviceReaches"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["service", "deployment", "port"],
+                "properties": {
+                  "service": {"$ref": "#/$defs/k8sName"},
+                  "deployment": {"$ref": "#/$defs/k8sName"},
+                  "port": {"type": "integer", "minimum": 1, "maximum": 65535}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "kubernetes.memoryLimit"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["maxMiB"],
+                "properties": {
+                  "maxMiB": {"type": "integer", "minimum": 1, "maximum": 65536}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "kubernetes.volumeKept"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["minGiB"],
+                "properties": {
+                  "minGiB": {"type": "integer", "minimum": 1, "maximum": 100}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "kubernetes.networkPolicy"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["deployment", "port"],
+                "properties": {
+                  "deployment": {"$ref": "#/$defs/k8sName"},
+                  "port": {"type": "integer", "minimum": 1, "maximum": 65535}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "kubernetes.autoscaler"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["minReplicas", "maxReplicas", "percent", "timeoutSeconds"],
+                "properties": {
+                  "minReplicas": {"type": "integer", "minimum": 1, "maximum": 50},
+                  "maxReplicas": {"type": "integer", "minimum": 1, "maximum": 50},
+                  "percent": {"type": "integer", "minimum": 1, "maximum": 100},
+                  "seconds": {"type": "integer", "minimum": 0, "maximum": 3600},
+                  "timeoutSeconds": {"$ref": "#/$defs/timeoutSeconds"}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "kubernetes.permissions"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["allowed", "denied"],
+                "properties": {
+                  "allowed": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^[a-z]+ [a-z]+( everywhere)?$"}},
+                  "denied": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^[a-z]+ [a-z]+( everywhere)?$"}}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "kubernetes.livenessProbe"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["seconds"],
+                "properties": {
+                  "seconds": {"type": "integer", "minimum": 1, "maximum": 3600}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "kubernetes.cronJob"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["name", "schedule", "timeZone"],
+                "properties": {
+                  "name": {"$ref": "#/$defs/k8sName"},
+                  "schedule": {"type": "string", "pattern": "^[0-9*/,-]+( [0-9*/,-]+){4}$"},
+                  "timeZone": {"type": "string", "pattern": "^[A-Z][A-Za-z_]+/[A-Z][A-Za-z_]+$"}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "kubernetes.cronJobRan"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["name", "pattern", "timeoutSeconds"],
+                "properties": {
+                  "name": {"$ref": "#/$defs/k8sName"},
+                  "pattern": {"type": "string", "minLength": 3, "maxLength": 200},
+                  "timeoutSeconds": {"$ref": "#/$defs/timeoutSeconds"}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "kubernetes.namespaceQuota"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["namespace", "cpu", "memory", "pods"],
+                "properties": {
+                  "namespace": {"$ref": "#/$defs/k8sName"},
+                  "cpu": {"type": "string", "pattern": "^[0-9]+(m|Mi|Gi)?$"},
+                  "memory": {"type": "string", "pattern": "^[0-9]+(m|Mi|Gi)?$"},
+                  "pods": {"type": "string", "pattern": "^[0-9]+(m|Mi|Gi)?$"}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "kubernetes.namespaceDefaults"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["namespace"],
+                "properties": {
+                  "namespace": {"$ref": "#/$defs/k8sName"}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "kubernetes.podSecurity"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["namespace"],
+                "properties": {
+                  "namespace": {"$ref": "#/$defs/k8sName"}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "kubernetes.volumeCopy"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["deployment"],
+                "properties": {
+                  "deployment": {"$ref": "#/$defs/k8sName"}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "kubernetes.secretVolume"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["volume"],
+                "properties": {
+                  "volume": {"$ref": "#/$defs/k8sName"}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "kubernetes.zoneSpread"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["zones"],
+                "properties": {
+                  "zones": {"type": "integer", "minimum": 2, "maximum": 3}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "azure.network.securityRules"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["securityGroup", "subnet", "vm", "port", "cidr"],
+                "properties": {
+                  "securityGroup": {"$ref": "#/$defs/resourceKey"},
+                  "subnet": {"$ref": "#/$defs/resourceKey"},
+                  "vm": {"$ref": "#/$defs/resourceKey"},
+                  "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+                  "cidr": {"type": "string", "pattern": "^[0-9]{1,3}(\\.[0-9]{1,3}){3}/[0-9]{1,2}$"}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "azure.network.internalAddress"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["service", "subnet", "port", "timeoutSeconds"],
+                "properties": {
+                  "service": {"$ref": "#/$defs/k8sName"},
+                  "subnet": {"$ref": "#/$defs/resourceKey"},
+                  "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+                  "timeoutSeconds": {"$ref": "#/$defs/timeoutSeconds"}
                 }
               }
             }

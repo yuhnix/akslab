@@ -15,10 +15,16 @@ import (
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
+	authorizationv1 "k8s.io/api/authorization/v1"
+	autoscalingv2 "k8s.io/api/autoscaling/v2"
 	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	akslab "github.com/yuhnix/akslab"
 	"github.com/yuhnix/akslab/internal/azure"
@@ -53,6 +59,7 @@ var (
 	ZoneID    = NodeGroup + "/providers/Microsoft.Network/privateDnsZones/" + apiZone
 	DataZone  = network("privateDnsZones/data.akslab.internal")
 	Addresses = network("publicIPAddresses")
+	Snapshots = NodeGroup + "/providers/Microsoft.Compute/snapshots"
 )
 
 func network(name string) string { return Group + "/providers/Microsoft.Network/" + name }
@@ -114,6 +121,8 @@ func New(t *testing.T, id string) *Site {
 		"firewall":       {ResourceID: network("azureFirewalls/fw"), Name: "fw", PrivateIP: FirewallIP},
 		"dataVm":         {ResourceID: Group + "/providers/Microsoft.Compute/virtualMachines/data", Name: "data", PrivateIP: DataIP},
 		"dataSubnet":     {ResourceID: VNet("data") + "/subnets/data", Name: "data"},
+		"officeSubnet":   {ResourceID: VNet("aks") + "/subnets/office", Name: "office"},
+		"securityGroup":  {ResourceID: network("networkSecurityGroups/data"), Name: "data"},
 		"firewallPolicy": {ResourceID: network("firewallPolicies/p"), Name: "p"},
 		"managementVnet": {ResourceID: VNet("management"), Name: "management"},
 		"managementVm":   {ResourceID: Group + "/providers/Microsoft.Compute/virtualMachines/m", Name: "m", PrivateIP: "10.30.0.4"},
@@ -122,9 +131,10 @@ func New(t *testing.T, id string) *Site {
 		SessionID: SessionID, SubscriptionID: Subscription, ResourceGroupName: safety.ResourceGroupName(SessionID), NodeResourceGroupName: safety.NodeResourceGroupName(SessionID),
 		AKS: session.AKS{ResourceID: ClusterID, Name: "aks", KubeletObjectID: "k"}, Resources: res,
 	}
+	s.Kube.PrependReactor("create", "subjectaccessreviews", s.review)
 	s.azureBaseline()
-	if file := sc.ManifestFile(); file != "" {
-		raw, err := manifest.Render(sc, s.Outputs, "westeurope", file, "")
+	if len(sc.Manifests()) > 0 {
+		raw, err := manifest.All(sc, s.Outputs, "westeurope")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -132,6 +142,12 @@ func New(t *testing.T, id string) *Site {
 			t.Fatal(err)
 		}
 		s.Node("system-0", "system", nil)
+		// The API server gives every namespace a label with its name.
+		n, err := s.Kube.CoreV1().Namespaces().Get(context.Background(), Namespace, metav1.GetOptions{})
+		s.must(err)
+		n.Labels[corev1.LabelMetadataName] = Namespace
+		_, err = s.Kube.CoreV1().Namespaces().Update(context.Background(), n, metav1.UpdateOptions{})
+		s.must(err)
 	}
 	s.kubernetesBaseline()
 	return s
@@ -215,6 +231,20 @@ func (s *Site) azureBaseline() {
 		s.Docs[strings.ToLower(NodeGroup+"/providers/Microsoft.Network/privateDnsZones")] = Object{"value": List{Object{"id": ZoneID, "name": apiZone}}}
 		s.Link(ZoneID, VNet("aks"))
 		s.VM = Probe("", "000")
+	case "aks-023":
+		s.Put(s.Outputs.Resources["dataSubnet"].ResourceID, Object{"addressPrefix": "10.40.0.0/24", "networkSecurityGroup": Object{"id": s.Outputs.Resources["securityGroup"].ResourceID}})
+		s.Rules(SecurityRule("cluster-to-orders", 200, "Allow", "Tcp", "10.20.100.0/24", "8080"), SecurityRule("deny-other-traffic", 4000, "Deny", "*", "*", "*"))
+	case "aks-024":
+		s.Link(DataZone, VNet("aks"))
+	case "aks-026":
+		s.Put(s.Outputs.Resources["identity"].ResourceID, Object{"principalId": Principal})
+		s.Put(s.Outputs.Resources["officeSubnet"].ResourceID, Object{"addressPrefix": "10.20.4.0/24"})
+		s.Grants = []azure.Grant{Role("Network Contributor", nodes, "Microsoft.Network/*")}
+	case "aks-030":
+		s.Clear(Snapshots)
+	case "aks-031":
+		s.Put(VaultID, Object{"enableRbacAuthorization": true})
+		s.Clear(s.Outputs.Resources["identity"].ResourceID + "/federatedIdentityCredentials")
 	case "aks-012":
 		s.Cluster()["autoUpgradeProfile"] = Object{"upgradeChannel": "none", "nodeOSUpgradeChannel": "None"}
 		s.Clear(ClusterID + "/maintenanceConfigurations")
@@ -300,8 +330,43 @@ func (s *Site) kubernetesBaseline() {
 		s.Stuck("Unhealthy", "Readiness probe failed: cannot reach prices.azure.com: curl exit 35, HTTP 000\n")
 	case "aks-010":
 		s.Stuck("Unhealthy", "Readiness probe failed: cannot reach the order data: curl exit 6, HTTP 000\n")
-	case "aks-011", "aks-012", "aks-013":
+	case "aks-011", "aks-012", "aks-013", "aks-020", "aks-026", "aks-027", "aks-028", "aks-029", "aks-032":
 		s.Running("system-0", "system-0")
+	case "aks-015":
+		s.Stuck("Unhealthy", "Readiness probe failed: cannot fetch the menu: curl exit 7, HTTP 000\n")
+		s.Ready("menu", 2)
+	case "aks-016":
+		s.Stuck("BackOff", "Back-off restarting failed container")
+		s.Terminated("OOMKilled", 137)
+	case "aks-017":
+		s.Refused("pods \"tickets-x\" is forbidden: exceeded quota: team-budget, requested: requests.cpu=250m")
+	case "aks-018":
+		s.Stuck("Unhealthy", "Readiness probe failed: cannot save new orders: no space left in /data\n")
+		s.Bound("orders-data", "pv-orders", "1Gi")
+	case "aks-019":
+		s.Stuck("Unhealthy", "Readiness probe failed: cannot reach the stock service: curl exit 28, HTTP 000\n")
+		s.Ready("stock", 2)
+	case "aks-021":
+		s.Stuck("Unhealthy", "Readiness probe failed: the cluster refused to list the Pods: curl exit 0, HTTP 403\n")
+	case "aks-022":
+		s.Stuck("Unhealthy", "Liveness probe failed: no sign of life\n")
+	case "aks-023":
+		s.Stuck("Unhealthy", "Readiness probe failed: cannot reach the order data: curl exit 28, HTTP 000\n")
+	case "aks-024":
+		s.Stuck("Unhealthy", "Readiness probe failed: cannot find the database: customers.data.akslab.internal gives ''\n")
+	case "aks-025":
+		s.Refused("Internal error occurred: failed calling webhook \"pods.image-guard.akslab.internal\": service \"image-guard\" not found")
+	case "aks-030":
+		s.Running("system-0")
+		s.Bound("catalog-data", "pv-catalog", "4Gi")
+	case "aks-031":
+		s.Running("system-0")
+	}
+	switch s.Scenario.Metadata.ID {
+	case "aks-020":
+		s.Scaling(false, "failed to get cpu utilization: missing request for cpu in container app of Pod tickets-x")
+	case "aks-026":
+		s.ServiceWarning("intranet", "Error syncing load balancer: failed to ensure load balancer: AuthorizationFailed: the client does not have authorization to perform action")
 	}
 }
 
@@ -376,6 +441,141 @@ func (s *Site) pods(n int, change func(int, *corev1.Pod)) {
 		_, err := s.Kube.CoreV1().Pods(Namespace).Create(ctx, p, metav1.CreateOptions{})
 		s.must(err)
 	}
+}
+
+// Ready reports another Deployment as complete.
+func (s *Site) Ready(name string, n int32) {
+	s.T.Helper()
+	api := s.Kube.AppsV1().Deployments(Namespace)
+	d, err := api.Get(context.Background(), name, metav1.GetOptions{})
+	s.must(err)
+	d.Status = appsv1.DeploymentStatus{Replicas: n, ReadyReplicas: n, UpdatedReplicas: n}
+	_, err = api.Update(context.Background(), d, metav1.UpdateOptions{})
+	s.must(err)
+}
+
+// Terminated records how the containers of the workload ended the last time.
+func (s *Site) Terminated(reason string, code int32) {
+	s.T.Helper()
+	pods, err := s.Kube.CoreV1().Pods(Namespace).List(context.Background(), metav1.ListOptions{})
+	s.must(err)
+	for _, p := range pods.Items {
+		p.Status.ContainerStatuses = []corev1.ContainerStatus{{Name: "app", LastTerminationState: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: reason, ExitCode: code}}}}
+		_, err = s.Kube.CoreV1().Pods(Namespace).Update(context.Background(), &p, metav1.UpdateOptions{})
+		s.must(err)
+	}
+}
+
+// Refused leaves the workload without all its Pods because the API server said no.
+func (s *Site) Refused(message string) {
+	s.T.Helper()
+	s.pods(0, nil)
+	s.Deployment(func(d *appsv1.Deployment) {
+		d.Status = appsv1.DeploymentStatus{ObservedGeneration: d.Generation, Conditions: []appsv1.DeploymentCondition{{Type: appsv1.DeploymentReplicaFailure, Status: corev1.ConditionTrue, Message: message}}}
+	})
+}
+
+// Bound gives a claim an Azure disk.
+func (s *Site) Bound(claim, volume, size string) {
+	s.T.Helper()
+	ctx := context.Background()
+	pv := &corev1.PersistentVolume{ObjectMeta: metav1.ObjectMeta{Name: volume}}
+	pv.Spec.CSI = &corev1.CSIPersistentVolumeSource{Driver: "disk.csi.azure.com"}
+	_, err := s.Kube.CoreV1().PersistentVolumes().Create(ctx, pv, metav1.CreateOptions{})
+	s.must(err)
+	api := s.Kube.CoreV1().PersistentVolumeClaims(Namespace)
+	c, err := api.Get(ctx, claim, metav1.GetOptions{})
+	s.must(err)
+	c.Spec.VolumeName = volume
+	c.Status = corev1.PersistentVolumeClaimStatus{Phase: corev1.ClaimBound, Capacity: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse(size)}}
+	_, err = api.Update(ctx, c, metav1.UpdateOptions{})
+	s.must(err)
+}
+
+// Scaling sets what the autoscaler of the workload reports about itself.
+func (s *Site) Scaling(active bool, message string) {
+	s.T.Helper()
+	api := s.Kube.AutoscalingV2().HorizontalPodAutoscalers(Namespace)
+	h, err := api.Get(context.Background(), s.Scenario.Spec.Workload.Deployment, metav1.GetOptions{})
+	s.must(err)
+	status := corev1.ConditionFalse
+	if active {
+		status = corev1.ConditionTrue
+	}
+	h.Status.Conditions = []autoscalingv2.HorizontalPodAutoscalerCondition{{Type: autoscalingv2.ScalingActive, Status: status, Message: message}}
+	_, err = api.Update(context.Background(), h, metav1.UpdateOptions{})
+	s.must(err)
+}
+
+// ServiceWarning records a warning on a Service.
+func (s *Site) ServiceWarning(service, message string) {
+	s.T.Helper()
+	e := &corev1.Event{ObjectMeta: metav1.ObjectMeta{Name: "s", Namespace: Namespace}, InvolvedObject: corev1.ObjectReference{Kind: "Service", Name: service}, Type: corev1.EventTypeWarning, Reason: "SyncLoadBalancerFailed", Message: message}
+	_, err := s.Kube.CoreV1().Events(Namespace).Create(context.Background(), e, metav1.CreateOptions{})
+	s.must(err)
+}
+
+// Address gives a Service an address from the load balancer.
+func (s *Site) Address(service, ip string) {
+	s.T.Helper()
+	api := s.Kube.CoreV1().Services(Namespace)
+	v, err := api.Get(context.Background(), service, metav1.GetOptions{})
+	s.must(err)
+	v.Status.LoadBalancer.Ingress = []corev1.LoadBalancerIngress{{IP: ip}}
+	_, err = api.Update(context.Background(), v, metav1.UpdateOptions{})
+	s.must(err)
+}
+
+// SecurityRule describes an inbound rule of a network security group.
+func SecurityRule(name string, priority int, access, protocol, source, port string) Object {
+	return Object{"name": name, "properties": Object{"priority": priority, "direction": "Inbound", "access": access, "protocol": protocol,
+		"sourceAddressPrefix": source, "destinationAddressPrefix": "*", "destinationPortRange": port}}
+}
+
+// Rules replaces the rules of the network security group.
+func (s *Site) Rules(rules ...Object) {
+	s.Put(s.Outputs.Resources["securityGroup"].ResourceID, Object{"securityRules": rules})
+}
+
+// review answers whether a service account may do something, from the roles and
+// bindings in the simulated cluster. It reads the store itself, because the client is
+// locked while it handles a request.
+func (s *Site) review(action k8stesting.Action) (bool, runtime.Object, error) {
+	r := action.(k8stesting.CreateAction).GetObject().(*authorizationv1.SubjectAccessReview).DeepCopy()
+	a, group := r.Spec.ResourceAttributes, rbacv1.SchemeGroupVersion
+	account := strings.TrimPrefix(r.Spec.User, "system:serviceaccount:"+Namespace+":")
+	allow := func(ref rbacv1.RoleRef, subjects []rbacv1.Subject, namespace string) {
+		var rules []rbacv1.PolicyRule
+		if ref.Kind == "Role" {
+			if o, err := s.Kube.Tracker().Get(group.WithResource("roles"), namespace, ref.Name); err == nil {
+				rules = o.(*rbacv1.Role).Rules
+			}
+		} else if o, err := s.Kube.Tracker().Get(group.WithResource("clusterroles"), "", ref.Name); err == nil {
+			rules = o.(*rbacv1.ClusterRole).Rules
+		}
+		named := slices.ContainsFunc(subjects, func(sub rbacv1.Subject) bool { return sub.Kind == "ServiceAccount" && sub.Name == account })
+		r.Status.Allowed = r.Status.Allowed || named && slices.ContainsFunc(rules, func(rule rbacv1.PolicyRule) bool {
+			return (slices.Contains(rule.Resources, a.Resource) || slices.Contains(rule.Resources, "*")) && (slices.Contains(rule.Verbs, a.Verb) || slices.Contains(rule.Verbs, "*"))
+		})
+	}
+	everywhere, err := s.Kube.Tracker().List(group.WithResource("clusterrolebindings"), group.WithKind("ClusterRoleBinding"), "")
+	if err != nil {
+		return true, nil, err
+	}
+	for _, b := range everywhere.(*rbacv1.ClusterRoleBindingList).Items {
+		allow(b.RoleRef, b.Subjects, "")
+	}
+	if a.Namespace == "" {
+		return true, r, nil
+	}
+	local, err := s.Kube.Tracker().List(group.WithResource("rolebindings"), group.WithKind("RoleBinding"), a.Namespace)
+	if err != nil {
+		return true, nil, err
+	}
+	for _, b := range local.(*rbacv1.RoleBindingList).Items {
+		allow(b.RoleRef, b.Subjects, a.Namespace)
+	}
+	return true, r, nil
 }
 
 // Budget sets what the disruption controller reports.

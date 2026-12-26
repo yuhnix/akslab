@@ -1,0 +1,10 @@
+# One AKS session with a data VM in the same network.
+schemaVersion: 1
+id: aks-data-vm
+include: [aks-nodes, aks-load-balancer, lab-vm]
+version: 1
+expensive: false
+# Added to the TTL to cover deletion time after the deadline.
+marginMinutes: 60
+components: []
+excluded: []

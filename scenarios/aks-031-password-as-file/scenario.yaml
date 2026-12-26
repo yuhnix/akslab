@@ -1,0 +1,107 @@
+apiVersion: akslab.io/v1alpha1
+kind: Scenario
+metadata:
+  id: aks-031
+  version: 0.1.0
+  title: The Password as a File
+  category: identity
+  difficulty: advanced
+  mode: request
+  status: experimental
+  summary: >-
+    A web shop runs in demo mode because it has no database password. It wants the
+    password as a file, straight from the vault, without a copy anywhere else.
+spec:
+  estimatedMinutes: 50
+  backends: [terraform, bicep]
+  prerequisites:
+    providers:
+      - Microsoft.ContainerService
+      - Microsoft.Compute
+      - Microsoft.Network
+      - Microsoft.ManagedIdentity
+      - Microsoft.Storage
+      - Microsoft.KeyVault
+    minimumSystemNodes: 1
+    nodeOsDiskSizeGb: 64
+    approvedNodeSkus: [Standard_D4as_v5, Standard_D4as_v6]
+  infrastructure:
+    terraform: terraform
+    bicep: bicep/main.bicep
+    summary: AKS (Free tier, one system node), a key vault and a managed identity
+  limits:
+    defaultTtlMinutes: 120
+    maximumTtlMinutes: 240
+    costClass: basic
+  pricing:
+    profile: aks-key-vault
+    assumptions:
+      internetEgressGiB: 1
+      loadBalancerDataGiB: 1
+  workload:
+    namespace: akslab-app
+    deployment: webshop
+    serviceAccount: webshop
+    replicas: 1
+  images:
+    # Azure Linux base image with a shell and curl; runs without root.
+    - name: app
+      source: mcr.microsoft.com/azurelinux/base/core@sha256:3d80808f5246bec33b0ba1c13c11ae5639fb322520b4781a8ca8e061e3817cf9
+  setup:
+    operations:
+      - type: keyvault.putSecret
+        params:
+          vault: vault
+          secret: shop-db-password
+      - type: kubernetes.apply
+        params:
+          manifest: manifests/app.yaml
+      # A request starts from a working application.
+      - type: expectInitialState
+        params:
+          condition: workloadHealthy
+          timeoutSeconds: 600
+  validation:
+    checks:
+      - id: from-the-vault
+        title: Password file from the vault
+        type: kubernetes.secretVolume
+        points: 25
+        required: true
+        params:
+          volume: secrets
+      - id: federation
+        title: Identity trusts the application
+        type: azure.identity.federation
+        points: 20
+        required: true
+        params:
+          identity: identity
+      - id: vault-access
+        title: Least privilege on the vault
+        type: azure.keyvault.leastPrivilege
+        points: 25
+        required: true
+        params:
+          vault: vault
+          identity: identity
+          secret: shop-db-password
+      - id: no-stored-secrets
+        title: No secret stored in the cluster
+        type: kubernetes.noStoredSecrets
+        points: 10
+        required: true
+        params: {}
+      - id: application-ready
+        title: Web shop still ready
+        type: kubernetes.workloadReady
+        points: 20
+        required: true
+        params:
+          image: app
+          timeoutSeconds: 90
+          volume: secrets
+  documents:
+    challenge: challenge.md
+    hints: hints.md
+    solution: solution.md

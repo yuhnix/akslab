@@ -224,12 +224,15 @@ func TestEveryTerraformResourceCanBeLocated(t *testing.T) {
 // Private DNS records and links must agree on the names the exercises use.
 func TestSharedScenarioLiterals(t *testing.T) {
 	for dir, literals := range map[string][]string{
-		"aks-004-workload-identity":   {"system:serviceaccount:orders:orders-api", "kv-${"},
-		"aks-005-address-space":       {"10.20.0.0/16", "10.20.0.0/26"},
-		"aks-006-who-can-deploy":      {"system:serviceaccount:akslab-app:release-agent"},
-		"aks-008-private-unreachable": {"10.20.0.0/24", "10.30.0.0/24", "aks-to-management", "management-to-aks"},
-		"aks-009-no-way-out":          {"10.20.0.0/24", "10.20.1.0/26", "10.20.1.64/26", "0.0.0.0/0", "userDefinedRouting"},
-		"aks-010-hub-spoke":           {"10.20.0.0/24", "10.30.0.0/26", "10.30.0.64/26", "10.40.0.0/24", "10.40.0.0/16", "data.akslab.internal", "aks-to-hub", "hub-to-aks", "8080"},
+		"aks-004-workload-identity":      {"system:serviceaccount:orders:orders-api", "kv-${"},
+		"aks-005-address-space":          {"10.20.0.0/16", "10.20.0.0/26"},
+		"aks-006-who-can-deploy":         {"system:serviceaccount:akslab-app:release-agent"},
+		"aks-008-private-unreachable":    {"10.20.0.0/24", "10.30.0.0/24", "aks-to-management", "management-to-aks"},
+		"aks-009-no-way-out":             {"10.20.0.0/24", "10.20.1.0/26", "10.20.1.64/26", "0.0.0.0/0", "userDefinedRouting"},
+		"aks-010-hub-spoke":              {"10.20.0.0/24", "10.30.0.0/26", "10.30.0.64/26", "10.40.0.0/24", "10.40.0.0/16", "data.akslab.internal", "aks-to-hub", "hub-to-aks", "8080"},
+		"aks-023-after-the-move":         {"10.20.0.0/24", "10.20.8.0/24", "10.20.100.0/24", "cluster-to-orders", "deny-other-traffic", "8080", "200", "4000"},
+		"aks-024-lost-name":              {"10.20.0.0/24", "data.akslab.internal", "customers", "10.20.8.10"},
+		"aks-026-waiting-for-an-address": {"10.20.0.0/24", "10.20.4.0/24", "snet-office"},
 	} {
 		for _, file := range []string{"terraform/main.tf", "bicep/main.bicep"} {
 			raw, err := fs.ReadFile(akslab.Assets, "scenarios/"+dir+"/"+file)
@@ -263,6 +266,9 @@ func TestSecurityAndCostSettings(t *testing.T) {
 			{`os_sku="Ubuntu"`, `"osSKU":"Ubuntu"`},
 			{`variable"network_plugin_mode"{type=stringdefault="overlay"}`, `"networkPluginMode":{"type":"string","defaultValue":"overlay"`},
 			{`variable"outbound_type"{type=stringdefault="loadBalancer"}`, `"outboundType":{"type":"string","defaultValue":"loadBalancer"`},
+			{`network_data_plane=var.network_policy?"cilium":"azure"`, `"networkDataplane":"[if(parameters('networkPolicy'),'cilium','azure')]"`},
+			{`network_policy=var.network_policy?"cilium":null`, `"networkPolicy":"[if(parameters('networkPolicy'),'cilium',null())]"`},
+			{`variable"network_policy"{type=booldefault=false}`, `"networkPolicy":{"type":"bool","defaultValue":false`},
 			{`managed_outbound_ip_count=1`, `createObject('managedOutboundIPs',createObject('count',1))`},
 			{`oidc_issuer_enabled=true`, `"oidcIssuerProfile":{"enabled":true}`},
 			{`node_os_upgrade_channel="None"`, `"nodeOSUpgradeChannel":"None"`},
@@ -338,6 +344,9 @@ func TestScenariosDoNotContainTheirSolution(t *testing.T) {
 		"aks-009-no-way-out":          {"prices.azure.com"},
 		"aks-010-hub-spoke":           {"hub-to-data", "data-to-hub", "NetworkRule", "network_rule_collection"},
 		"aks-012-sunday-night":        {"maintenance", "upgrade"},
+		"aks-024-lost-name":           {"10.20.9.4"},
+		"aks-031-password-as-file":    {"4633458b-17de-408a-b874-0445c86b69e6", "federated", "secrets_provider", "azureKeyvaultSecretsProvider"},
+		"aks-032-one-datacenter-down": {"zones", "node_pool", "agentPools"},
 		"aks-013-partners-only":       {"public_ip", "publicIPAddresses"},
 	} {
 		for _, file := range []string{"terraform/main.tf", "bicep/main.bicep"} {
