@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 
 	admissionv1 "k8s.io/api/admissionregistration/v1"
 	appsv1 "k8s.io/api/apps/v1"
@@ -94,10 +95,14 @@ func ScalingActive(h autoscalingv2.HorizontalPodAutoscaler) (bool, string) {
 // May asks the API server whether a service account may do something in a namespace,
 // or in all of them when the namespace is empty.
 func May(ctx context.Context, c kubernetes.Interface, namespace, account, verb, resource, in string) (bool, error) {
+	at := authorizationv1.ResourceAttributes{Namespace: in, Verb: verb}
+	resource, at.Name, _ = strings.Cut(resource, ":")
+	resource, at.Subresource, _ = strings.Cut(resource, "/")
+	at.Resource, at.Group, _ = strings.Cut(resource, ".")
 	review := &authorizationv1.SubjectAccessReview{Spec: authorizationv1.SubjectAccessReviewSpec{
 		User:               "system:serviceaccount:" + namespace + ":" + account,
 		Groups:             []string{"system:serviceaccounts", "system:serviceaccounts:" + namespace, "system:authenticated"},
-		ResourceAttributes: &authorizationv1.ResourceAttributes{Namespace: in, Verb: verb, Resource: resource},
+		ResourceAttributes: &at,
 	}}
 	got, err := c.AuthorizationV1().SubjectAccessReviews().Create(ctx, review, metav1.CreateOptions{})
 	if err != nil {

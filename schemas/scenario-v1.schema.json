@@ -196,9 +196,9 @@
                 "additionalProperties": false,
                 "required": ["condition", "timeoutSeconds"],
                 "properties": {
-                  "condition": { "enum": ["registryAuthenticationFailure", "podEvent", "groupEmpty", "workloadHealthy", "disruptionBlocked", "subnetExhausted", "managementPathBroken", "replicasRefused", "outOfMemory", "autoscalerBlind", "addressRefused"] },
+                  "condition": { "enum": ["registryAuthenticationFailure", "podEvent", "groupEmpty", "workloadHealthy", "disruptionBlocked", "subnetExhausted", "managementPathBroken", "replicasRefused", "outOfMemory", "autoscalerBlind", "addressRefused", "notDeployed"] },
                   "timeoutSeconds": { "$ref": "#/$defs/timeoutSeconds" },
-                  "reason": { "enum": ["Unhealthy", "FailedScheduling"] },
+                  "reason": { "enum": ["Unhealthy", "FailedScheduling", "Failed"] },
                   "pattern": { "type": "string", "minLength": 3, "maxLength": 200 },
                   "vm": { "$ref": "#/$defs/resourceKey" },
                   "service": { "$ref": "#/$defs/k8sName" }
@@ -297,7 +297,27 @@
             "azure.network.securityRules",
             "azure.network.internalAddress",
             "kubernetes.webhooks",
-            "azure.disk.snapshot"
+            "azure.disk.snapshot",
+            "azure.gitops.extension",
+            "azure.gitops.configuration",
+            "kubernetes.managedByGit",
+            "azure.aks.serviceMesh",
+            "kubernetes.inMesh",
+            "kubernetes.strictTLS",
+            "kubernetes.trafficSplit",
+            "kubernetes.meshAuthorization",
+            "azure.aks.advancedNetworking",
+            "kubernetes.closedByDefault",
+            "kubernetes.httpPolicy",
+            "kubernetes.namePolicy",
+            "azure.monitor.workspace",
+            "azure.monitor.grafana",
+            "azure.aks.managedPrometheus",
+            "kubernetes.monitored",
+            "azure.monitor.alertRule",
+            "azure.ai.model",
+            "azure.ai.identity",
+            "kubernetes.jobResult"
           ]
         },
         "points": { "type": "integer", "minimum": 1, "maximum": 100 },
@@ -652,7 +672,8 @@
                 "required": ["deployment", "port"],
                 "properties": {
                   "deployment": {"$ref": "#/$defs/k8sName"},
-                  "port": {"type": "integer", "minimum": 1, "maximum": 65535}
+                  "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+                  "label": {"description": "The callers, when that is not the workload.", "type": "string", "pattern": "^[a-z0-9./-]+=[a-z0-9-]+$"}
                 }
               }
             }
@@ -677,6 +698,137 @@
           }
         },
         {
+          "if": { "properties": {"type": {"enum": ["azure.gitops.extension", "azure.gitops.configuration", "azure.aks.serviceMesh", "kubernetes.inMesh", "kubernetes.strictTLS", "azure.aks.advancedNetworking", "kubernetes.closedByDefault", "azure.monitor.workspace", "azure.monitor.grafana", "azure.aks.managedPrometheus", "azure.ai.model"]}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "properties": {}
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "kubernetes.managedByGit"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["minReplicas"],
+                "properties": {
+                  "minReplicas": {"type": "integer", "minimum": 1, "maximum": 50},
+                  "name": {"$ref": "#/$defs/k8sName"}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "kubernetes.trafficSplit"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["service", "deployment", "percent"],
+                "properties": {
+                  "service": {"$ref": "#/$defs/k8sName"},
+                  "deployment": {"$ref": "#/$defs/k8sName"},
+                  "percent": {"type": "integer", "minimum": 1, "maximum": 99}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "kubernetes.meshAuthorization"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["service"],
+                "properties": {
+                  "service": {"$ref": "#/$defs/k8sName"}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "kubernetes.httpPolicy"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["deployment", "port", "method", "path"],
+                "properties": {
+                  "deployment": {"$ref": "#/$defs/k8sName"},
+                  "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+                  "method": {"enum": ["GET", "POST"]},
+                  "path": {"type": "string", "pattern": "^/[a-z/-]*$"}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "kubernetes.namePolicy"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["fqdn", "port"],
+                "properties": {
+                  "fqdn": {"type": "string", "pattern": "^[a-z0-9.-]+$"},
+                  "port": {"type": "integer", "minimum": 1, "maximum": 65535}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"enum": ["kubernetes.monitored", "azure.ai.identity"]}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["name"],
+                "properties": {
+                  "name": {"$ref": "#/$defs/k8sName"}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "azure.monitor.alertRule"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["pattern"],
+                "properties": {
+                  "pattern": {"type": "string", "minLength": 3, "maxLength": 200}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": {"type": {"const": "kubernetes.jobResult"}} },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": ["name", "pattern"],
+                "properties": {
+                  "name": {"$ref": "#/$defs/k8sName"},
+                  "pattern": {"type": "string", "minLength": 3, "maxLength": 200}
+                }
+              }
+            }
+          }
+        },
+        {
           "if": { "properties": {"type": {"const": "kubernetes.permissions"}} },
           "then": {
             "properties": {
@@ -684,8 +836,8 @@
                 "additionalProperties": false,
                 "required": ["allowed", "denied"],
                 "properties": {
-                  "allowed": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^[a-z]+ [a-z]+( everywhere)?$"}},
-                  "denied": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^[a-z]+ [a-z]+( everywhere)?$"}}
+                  "allowed": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^[a-z]+ [a-z]+(\\.[a-z.]+)?(/[a-z]+)?(:[a-z0-9-]+)?( everywhere)?$"}},
+                  "denied": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^[a-z]+ [a-z]+(\\.[a-z.]+)?(/[a-z]+)?(:[a-z0-9-]+)?( everywhere)?$"}}
                 }
               }
             }

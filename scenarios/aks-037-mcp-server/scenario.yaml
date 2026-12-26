@@ -1,0 +1,128 @@
+apiVersion: akslab.io/v1alpha1
+kind: Scenario
+metadata:
+  id: aks-037
+  version: 0.1.0
+  title: An MCP Server in AKS
+  category: identity
+  difficulty: intermediate
+  mode: tutorial
+  status: experimental
+  summary: >-
+    A team wants its AI assistant to look into the cluster, but not to break anything.
+    Run an MCP server in AKS, and let Kubernetes decide what the assistant can see and
+    do.
+spec:
+  estimatedMinutes: 45
+  backends: [terraform, bicep]
+  prerequisites:
+    providers:
+      - Microsoft.ContainerService
+      - Microsoft.Compute
+      - Microsoft.Network
+      - Microsoft.ManagedIdentity
+      - Microsoft.Storage
+    minimumSystemNodes: 1
+    nodeOsDiskSizeGb: 64
+    approvedNodeSkus: [Standard_D4as_v5, Standard_D4as_v6]
+  infrastructure:
+    terraform: terraform
+    bicep: bicep/main.bicep
+    summary: AKS (Free tier, one system node) with enforced network policies and a web shop
+  limits:
+    defaultTtlMinutes: 180
+    maximumTtlMinutes: 240
+    costClass: basic
+  pricing:
+    profile: aks-basic
+    assumptions:
+      internetEgressGiB: 1
+      loadBalancerDataGiB: 1
+  workload:
+    namespace: akslab-app
+    deployment: mcp
+    serviceAccount: mcp
+    replicas: 1
+  images:
+    # Azure Linux base image with Python; runs without root.
+    - name: app
+      source: mcr.microsoft.com/azurelinux/base/python@sha256:1c2474330800aa8e2d29a823d4efbf55100360284a5823dd5fd74a14c10d6c37
+    # .NET sample web application (MIT), non-root, listens on 8080.
+    - name: web
+      source: mcr.microsoft.com/dotnet/samples@sha256:9628a62d214f693b20697c010ba90288a7b2ba0961ece490526e7a51d5a83877
+  setup:
+    operations:
+      - type: kubernetes.apply
+        params:
+          manifest: manifests/app.yaml
+      - type: expectInitialState
+        params:
+          condition: notDeployed
+          timeoutSeconds: 600
+  validation:
+    # Each check completes the step with the same title in steps.md.
+    checks:
+      - id: server
+        title: Run the server
+        type: kubernetes.deployed
+        points: 20
+        required: true
+        params:
+          image: app
+      - id: look
+        title: Let it look
+        type: kubernetes.permissions
+        points: 20
+        required: true
+        dependsOn: [server]
+        params:
+          allowed:
+            - list pods
+            - get pods/log
+            - list events
+            - list deployments.apps
+          denied:
+            - list secrets
+            - delete pods
+            - create pods
+            - patch deployments.apps
+            - list pods everywhere
+      - id: callers
+        title: Keep strangers out
+        type: kubernetes.networkPolicy
+        points: 20
+        required: true
+        dependsOn: [look]
+        params:
+          deployment: mcp
+          port: 8080
+          label: role=assistant
+      - id: question
+        title: Ask a question
+        type: kubernetes.jobResult
+        points: 20
+        required: true
+        dependsOn: [callers]
+        params:
+          name: assistant
+          pattern: 'webshop-[a-z0-9]+-[a-z0-9]+'
+      - id: one-action
+        title: Allow one action
+        type: kubernetes.permissions
+        points: 20
+        required: true
+        dependsOn: [question]
+        params:
+          allowed:
+            - "patch deployments.apps:webshop"
+          denied:
+            - patch deployments.apps
+            - "patch deployments.apps:mcp"
+            - "delete deployments.apps:webshop"
+            - list secrets
+            - list pods everywhere
+  documents:
+    challenge: challenge.md
+    hints: hints.md
+    solution: solution.md
+    steps: steps.md

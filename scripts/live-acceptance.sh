@@ -2,7 +2,7 @@
 # Live acceptance of one scenario on one backend. THIS COSTS MONEY: it creates a
 # real AKS cluster in the enrolled subscription for one to two hours.
 #
-# Usage: AKSLAB_LIVE=yes scripts/live-acceptance.sh terraform|bicep [aks-001 ... aks-032]
+# Usage: AKSLAB_LIVE=yes scripts/live-acceptance.sh terraform|bicep [aks-001 ... aks-038]
 #        AKSLAB_LIVE=yes scripts/live-acceptance.sh manual aks-014
 #
 # Needs an initialized AKSLab configuration with a healthy expiry service. The cost
@@ -13,7 +13,7 @@ cd "$(dirname "$0")/.."
 usage="usage: live-acceptance.sh terraform|bicep [aks-NNN], or: manual aks-014"
 backend=${1:?$usage}
 scenario=${2:-aks-001}
-[[ $backend:$scenario =~ ^(terraform|bicep):aks-0(0[1-9]|1[0-35-9]|2[0-9]|3[0-2])$|^manual:aks-014$ ]] || { echo "$usage" >&2; exit 2; }
+[[ $backend:$scenario =~ ^(terraform|bicep):aks-0(0[1-9]|1[0-35-9]|2[0-9]|3[0-8])$|^manual:aks-014$ ]] || { echo "$usage" >&2; exit 2; }
 [[ ${AKSLAB_LIVE:-} == yes ]] || { echo "refusing: set AKSLAB_LIVE=yes to approve a paid deployment" >&2; exit 3; }
 
 akslab=${AKSLAB_BIN:-bin/akslab}
@@ -21,7 +21,7 @@ out=evidence/$scenario-$backend-$(date -u +%Y%m%dT%H%M%SZ)
 mkdir -p "$out"
 started=no
 case $scenario in
-aks-007 | aks-010 | aks-014) ttl=3h ;;
+aks-007 | aks-010 | aks-014 | aks-03[3-8]) ttl=3h ;;
 *) ttl=2h ;;
 esac
 
@@ -220,10 +220,12 @@ documented_repair() {
   bash -euo pipefail "$out/repair.sh" >>"$out/commands.txt" 2>&1
 }
 
-# Runs the commands of the tutorial exactly as documented. Needs a signed-in user.
+# Runs the commands of a tutorial exactly as documented, without the lines that wait for a
+# person. AKS-014 and AKS-036 need a signed-in user.
 steps() { # <first step> <last step>
+  local dirs=("scenarios/$scenario"-*)
   awk -v from="$1" -v to="$2" '/^## /{n++} /^```bash/{on=1; next} /^```/{on=0} on && n>=from && n<=to' \
-    scenarios/aks-014-first-cluster/steps.md | grep -v ' -w ' >"$out/steps-$1.sh"
+    "${dirs[0]}/steps.md" | grep -v -e ' -w ' -e '--watch' -e '| less$' -e '8080:8080$' -e 'can-i' >"$out/steps-$1.sh"
   bash -euo pipefail "$out/steps-$1.sh" >>"$out/commands.txt" 2>&1
 }
 repair_aks-014() {
@@ -236,6 +238,21 @@ repair_aks-014() {
     sleep 30
   done
   steps 5 6
+}
+repair_aks-033() { steps 1 4; }
+repair_aks-034() { steps 1 5; }
+repair_aks-035() { steps 1 4; } # step five shows what is refused
+repair_aks-036() { steps 1 5; }
+repair_aks-037() { steps 1 5; }
+repair_aks-038() {
+  local attempt
+  steps 1 2
+  for attempt in $(seq 5); do
+    kubectl -n akslab-app delete job investigate --ignore-not-found
+    if steps 3 3; then break; fi
+    step "the agent has not succeeded yet (attempt $attempt)"
+  done
+  steps 4 4
 }
 
 az extension add --name azure-firewall --upgrade --only-show-errors

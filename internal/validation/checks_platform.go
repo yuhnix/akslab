@@ -205,11 +205,15 @@ func networkPolicy(ctx context.Context, t Target, p catalog.Params) (verdict, er
 	if err != nil {
 		return verdict{}, err
 	}
-	app, err := t.workload(ctx)
-	if err != nil {
+	var own map[string]string
+	if k, v, ok := strings.Cut(p.Label, "="); ok { // the callers, when that is not the workload
+		own = map[string]string{k: v}
+	} else if app, err := t.workload(ctx); err == nil {
+		own = app.Spec.Template.Labels
+	} else {
 		return verdict{}, err
 	}
-	own, stranger, port := app.Spec.Template.Labels, map[string]string{"app.kubernetes.io/name": "something-else"}, int32(p.Port) //nolint:gosec // at most 65535, by schema
+	port := int32(p.Port) //nolint:gosec // at most 65535, by schema
 	for _, c := range []struct {
 		from     kubernetes.Origin
 		want     bool

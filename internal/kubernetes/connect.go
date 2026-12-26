@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
@@ -72,13 +73,22 @@ func (t tokenTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 
 // Connect returns a client that authenticates with the operator's Entra token.
 func Connect(ep Endpoint, token TokenFunc) (kubernetes.Interface, error) {
-	return kubernetes.NewForConfig(&rest.Config{
+	cfg := &rest.Config{
 		Host:            ep.Server,
 		TLSClientConfig: rest.TLSClientConfig{CAData: ep.CA},
 		Timeout:         30 * time.Second,
 		UserAgent:       "akslab",
 		WrapTransport:   func(rt http.RoundTripper) http.RoundTripper { return tokenTransport{token, rt} },
-	})
+	}
+	typed, err := kubernetes.NewForConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
+	custom, err := dynamic.NewForConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return Client{typed, custom}, nil
 }
 
 // LearnerKubeconfig builds a credential-free kubeconfig that signs in through

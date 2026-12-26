@@ -13,7 +13,7 @@ import (
 func init() { kubernetes.PollInterval = time.Millisecond }
 
 func initialState(s *labtest.Site) error {
-	target := Target{Scenario: s.Scenario, Outputs: s.Outputs, Azure: s, Kube: s.Kube, Location: "westeurope", Report: func(string) {}}
+	target := Target{Scenario: s.Scenario, Outputs: s.Outputs, Azure: s, Kube: s.Client(), Location: "westeurope", Report: func(string) {}}
 	if s.Scenario.Spec.PrivateCluster {
 		target.Kube = nil
 	}
@@ -126,6 +126,22 @@ var wrong = map[string]map[string]func(*labtest.Site){
 			s.ServiceWarning("intranet", "subnet not found")
 		},
 		"not running": func(s *labtest.Site) { s.Stuck("Unhealthy", "x") },
+	},
+	"aks-033": {"already deployed": func(s *labtest.Site) {
+		s.Write("{apiVersion: apps/v1, kind: Deployment, metadata: {name: webshop, namespace: akslab-app}}")
+	}},
+	"aks-034": {"not running": broken["not running"]},
+	"aks-035": {"not running": broken["not running"]},
+	"aks-036": broken,
+	"aks-037": {
+		"web shop not ready": func(s *labtest.Site) { s.Ready("webshop", 1) },
+		"already deployed": func(s *labtest.Site) {
+			s.Write("{apiVersion: apps/v1, kind: Deployment, metadata: {name: mcp, namespace: akslab-app}}")
+		},
+	},
+	"aks-038": {
+		"works":        func(s *labtest.Site) { s.Running("system-0", "system-0") },
+		"other reason": func(s *labtest.Site) { s.Stuck("Failed", "Error: ImagePullBackOff") },
 	},
 	"aks-027": broken,
 	"aks-028": broken,

@@ -658,6 +658,7 @@ func exercises() map[string]exercise {
 	}
 	maps.Copy(all, incidents())
 	maps.Copy(all, requests())
+	maps.Copy(all, advanced())
 	return all
 }
 
@@ -666,7 +667,7 @@ func evaluate(s *site) (Report, map[string]State) {
 	for i := range s.Scenario.Spec.Validation.Checks {
 		s.Scenario.Spec.Validation.Checks[i].Params.TimeoutSeconds = 0
 	}
-	target := Target{Scenario: s.Scenario, Outputs: s.Outputs, Azure: s, Kube: s.Kube, Location: "westeurope", KubernetesVersion: "1.35.4",
+	target := Target{Scenario: s.Scenario, Outputs: s.Outputs, Azure: s, Kube: s.Client(), Location: "westeurope", KubernetesVersion: "1.35.4",
 		NodeVMSize: nodeSize, AuthorizedIPRanges: []string{"198.51.100.7/32"}}
 	if s.Scenario.Spec.PrivateCluster {
 		target.Kube = nil

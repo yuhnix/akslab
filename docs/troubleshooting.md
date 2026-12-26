@@ -9,7 +9,7 @@ diagnostics with credentials removed.
 | Token belongs to another tenant | The configuration names a different tenant than your sign-in. AKSLab stops on purpose. |
 | `kubelogin` missing | `az aks install-cli`, and make sure its directory is on your `PATH`. |
 | Permissions missing: `roleAssignments/write` | Contributor is not enough. Ask for Role Based Access Control Administrator as well. |
-| Resource provider not registered | `az provider register -n <provider>` and wait a few minutes. AKS-004 and AKS-031 need `Microsoft.KeyVault`. |
+| Resource provider not registered | `az provider register -n <provider>` and wait a few minutes. AKS-004 and AKS-031 need `Microsoft.KeyVault`; the [advanced tutorials](getting-started.md#advanced-tutorials) need others. |
 | `this scenario uses an expensive profile` | AKS-009 and AKS-010 contain a firewall. Read [the costs](cost-and-safety.md#limits) and set it to `true`. |
 | `kubectl` cannot reach the cluster of AKS-008 | Intended: its API is private. Use the management VM, as the ticket shows. |
 | `The deleted key vault ... could not be purged` | Harmless and free. Azure removes it after seven days. Purging needs a role on the subscription. |
@@ -26,6 +26,11 @@ diagnostics with credentials removed.
 | `check` still fails after a correct repair | Role assignments take minutes to propagate, and the kubelet backs off. Restart the rollout and check again. New nodes and private DNS links need a few minutes as well. |
 | AKS-020 or AKS-029: the autoscaler cannot do its work | New replicas are measured after one to five minutes. Wait, and check again. |
 | AKS-026: still no address after the repair | AKS tries again at least every five minutes, and a new role needs time as well. |
+| AKS-033: the configuration stays `Non-Compliant` | `kubectl get kustomizations -A` shows why. With your own fork, check the branch and the path. |
+| AKS-036: `az aks update` refuses the metrics options | Remove the preview extension: `az extension remove --name aks-preview`. |
+| AKS-036: no numbers in Grafana | The first ones take five to ten minutes, and so do new roles. |
+| AKS-038: `InsufficientQuota` | Quota is per model and region. Choose another small model, or ask for quota in the portal. A lab of the last two days may [still hold it](cost-and-safety.md#how-a-lab-ends). |
+| AKS-038: the agent gets 401 or 403 | The role is still on its way. Delete the Job after five minutes and apply it again. |
 | `check` reports ERROR | It could not find out, for example because of an expired sign-in. It is not a verdict on your solution. |
 | Exit code 5 or `CLEANUP_PENDING` | Azure has not finished. The expiry service keeps trying; `akslab destroy` can be repeated safely. |
 | `CONFLICT` | Tags, name or registry disagree, so nothing is deleted. Inspect the group and follow the [manual procedure](cost-and-safety.md#emergency-manual-cleanup). |

@@ -1,0 +1,94 @@
+apiVersion: akslab.io/v1alpha1
+kind: Scenario
+metadata:
+  id: aks-033
+  version: 0.1.0
+  title: GitOps with Flux
+  category: operations
+  difficulty: intermediate
+  mode: tutorial
+  status: experimental
+  summary: >-
+    A bulb grower no longer wants to deploy by hand. Let the cluster follow a Git
+    repository with Flux: install it, connect it, see it repair a change made by hand,
+    and ship a new version.
+spec:
+  estimatedMinutes: 45
+  backends: [terraform, bicep]
+  prerequisites:
+    providers:
+      - Microsoft.ContainerService
+      - Microsoft.Compute
+      - Microsoft.Network
+      - Microsoft.ManagedIdentity
+      - Microsoft.Storage
+      - Microsoft.KubernetesConfiguration
+    minimumSystemNodes: 1
+    nodeOsDiskSizeGb: 64
+    approvedNodeSkus: [Standard_D4as_v5, Standard_D4as_v6]
+  infrastructure:
+    terraform: terraform
+    bicep: bicep/main.bicep
+    summary: AKS (Free tier, one system node), without applications
+  limits:
+    defaultTtlMinutes: 180
+    maximumTtlMinutes: 240
+    costClass: basic
+  pricing:
+    profile: aks-basic
+    assumptions:
+      internetEgressGiB: 1
+      loadBalancerDataGiB: 1
+  workload:
+    namespace: akslab-app
+    deployment: webshop
+    serviceAccount: default
+    replicas: 2
+  images:
+    # .NET sample web application (MIT), non-root, listens on 8080.
+    - name: app
+      source: mcr.microsoft.com/dotnet/samples@sha256:9628a62d214f693b20697c010ba90288a7b2ba0961ece490526e7a51d5a83877
+  setup:
+    operations:
+      - type: expectInitialState
+        params:
+          condition: notDeployed
+          timeoutSeconds: 60
+  validation:
+    # Each check completes the step with the same title in steps.md.
+    checks:
+      - id: flux
+        title: Install Flux
+        type: azure.gitops.extension
+        points: 25
+        required: true
+        params: {}
+      - id: repository
+        title: Connect the repository
+        type: azure.gitops.configuration
+        points: 25
+        required: true
+        dependsOn: [flux]
+        params: {}
+      - id: in-step
+        title: Watch Git win
+        type: kubernetes.managedByGit
+        points: 20
+        required: true
+        dependsOn: [repository]
+        params:
+          minReplicas: 2
+      - id: version-two
+        title: Ship version two
+        type: kubernetes.managedByGit
+        points: 30
+        required: true
+        dependsOn: [in-step]
+        params:
+          minReplicas: 3
+          name: christmas-banner
+  documents:
+    challenge: challenge.md
+    hints: hints.md
+    solution: solution.md
+    steps: steps.md

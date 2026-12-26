@@ -55,6 +55,14 @@ messages may say exactly what is missing. `TestTutorial` and the exercises in
 `internal/validation` use the manifests from `steps.md`, so the text cannot drift from
 the checks.
 
+AKS-014 has `startsEmpty` and no backend. The other tutorials are deployed like any scenario
+and must start healthy or with the condition `notDeployed`. For objects of add-ons, such as
+those of Istio and Cilium, add the kind to `internal/kubernetes/custom.go`: it lists the fields
+that checks read, and gives an empty list while the add-on is absent.
+
+The folder `scenarios/aks-033-gitops/gitops` is read by clusters directly from GitHub. Changing
+or moving it changes labs that are running.
+
 ## Rules
 
 - **Declarative only.** Setup and checks choose from a list of operation types in

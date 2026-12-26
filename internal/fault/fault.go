@@ -147,6 +147,7 @@ var conditions = map[string]observation{
 	"outOfMemory":                   outOfMemory,
 	"autoscalerBlind":               autoscalerBlind,
 	"addressRefused":                addressRefused,
+	"notDeployed":                   notDeployed,
 }
 
 // expectInitialState waits until the environment shows the intended starting state
@@ -227,6 +228,24 @@ func replicasRefused(ctx context.Context, t Target, p catalog.Params) (bool, str
 		return regexp.MustCompile(p.Pattern).MatchString(reason), reason, err
 	}
 	return false, "", t.notReady(ctx)
+}
+
+// notDeployed: the learner deploys the workload; everything else already runs.
+func notDeployed(ctx context.Context, t Target, _ catalog.Params) (bool, string, error) {
+	w := t.Scenario.Spec.Workload
+	all, err := t.Kube.AppsV1().Deployments(w.Namespace).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return false, "", err
+	}
+	for _, d := range all.Items {
+		if d.Name == w.Deployment {
+			return false, "", fmt.Errorf("%w: %s already exists", ErrNotDemonstrated, d.Name)
+		}
+		if d.Spec.Replicas == nil || d.Status.ReadyReplicas < *d.Spec.Replicas {
+			return false, "Deployment " + d.Name + " is not ready yet", nil
+		}
+	}
+	return true, "", nil
 }
 
 // notReady fails when the workload runs completely, so a fault can no longer appear.

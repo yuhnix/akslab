@@ -1,0 +1,32 @@
+# One AKS session with managed Prometheus and Grafana.
+schemaVersion: 1
+id: aks-observability
+include: [aks-nodes, aks-load-balancer]
+version: 1
+expensive: false
+# Added to the TTL to cover deletion time after the deadline.
+marginMinutes: 60
+components:
+  - id: grafana
+    title: Azure Managed Grafana, Standard
+    mandatory: true
+    meter:
+      region: session
+      serviceName: Azure Grafana Service
+      skuName: Standard
+      meterName: Standard Node
+      unitOfMeasure: 1/Hour
+    quantity: { per: hour, count: "1" }
+  - id: grafana-user
+    title: Azure Managed Grafana, one user (whole month)
+    mandatory: true
+    meter:
+      region: session
+      serviceName: Azure Grafana Service
+      skuName: Standard
+      meterName: Standard User
+      unitOfMeasure: 1/Month
+    quantity: { per: session, count: "1" }
+excluded:
+  - Prometheus metrics, about EUR 0.10 per 10 million samples
+  - Alert rules, less than EUR 0.10 per month

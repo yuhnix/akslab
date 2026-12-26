@@ -67,7 +67,7 @@ inside with a fixed probe script on a session VM (Azure Run Command).
 
 ## Tutorials
 
-With `startsEmpty`, step 5 is left to the learner. The engine fixes the names, proves that
+With `startsEmpty` (AKS-014), step 5 is left to the learner. The engine fixes the names, proves that
 the group is empty and hands over. A check connects to the cluster only if it exists, and
 then also authorizes the janitor on the node group. See [ADR-013](adr/013-tutorials.md).
 

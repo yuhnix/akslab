@@ -171,12 +171,15 @@ type Params struct {
 	Pods        string `yaml:"pods"`
 	MinReplicas int32  `yaml:"minReplicas"`
 	MaxReplicas int32  `yaml:"maxReplicas"`
+	Method      string `yaml:"method"`
+	Path        string `yaml:"path"`
 	Percent     int32  `yaml:"percent"`
 	Seconds     int32  `yaml:"seconds"`
 	MaxMiB      int    `yaml:"maxMiB"`
 	Zones       int    `yaml:"zones"`
 	// Allowed and Denied are Kubernetes requests: "verb resource", or "verb
-	// resource everywhere" for all namespaces.
+	// resource everywhere" for all namespaces. A resource can have an API group,
+	// a part and a name: "pods/log", "deployments.apps:webshop".
 	Allowed []string `yaml:"allowed"`
 	Denied  []string `yaml:"denied"`
 }

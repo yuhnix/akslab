@@ -1,0 +1,350 @@
+# Placeholders are filled in by the engine, see docs/scenario-authoring.md.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: akslab-app
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: webshop
+  namespace: akslab-app
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: visitor
+  namespace: akslab-app
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: code
+  namespace: akslab-app
+data:
+  prices.py: |
+    import json, os
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/healthz":
+                return self.answer(200, "{}")
+            version = os.environ["VERSION"]
+            self.answer(200, json.dumps({"version": version, "price": 9.95 if version == "v1" else 8.95}))
+
+        def answer(self, status, body, kind="application/json"):
+            raw = body.encode()
+            self.send_response(status)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def log_message(self, *_):
+            pass
+
+
+    ThreadingHTTPServer(("", 8080), Handler).serve_forever()
+  caller.py: |
+    import os, time, urllib.error, urllib.request
+
+    URL = "http://prices:8080/price"
+
+
+    def ask(url):
+        try:
+            with urllib.request.urlopen(url, timeout=3) as answer:
+                return answer.status, answer.read(500).decode(errors="replace").strip()
+        except urllib.error.HTTPError as e:
+            return e.code, "refused"
+        except OSError as e:
+            return 0, str(getattr(e, "reason", e))
+
+
+    while True:
+        status, text = ask(URL)
+        line = ("ok" if status == 200 else "no price") + f": {status} {text}"
+        print(line, flush=True)
+        with open("/tmp/status.new", "w") as f:
+            f.write(line + "\n")
+        os.replace("/tmp/status.new", "/tmp/status")
+        time.sleep(1)
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prices
+  namespace: akslab-app
+spec:
+  selector:
+    app.kubernetes.io/name: prices
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prices-v1
+  namespace: akslab-app
+  labels:
+    app.kubernetes.io/name: prices
+    version: v1
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: prices
+      version: v1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: prices
+        version: v1
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: ${image.app}
+          command: [python3, -u, /code/prices.py]
+          env:
+            - name: VERSION
+              value: "v1"
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 2
+          resources:
+            requests:
+              cpu: 20m
+              memory: 48Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: code
+              mountPath: /code
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: code
+          configMap:
+            name: code
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prices-v2
+  namespace: akslab-app
+  labels:
+    app.kubernetes.io/name: prices
+    version: v2
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: prices
+      version: v2
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: prices
+        version: v2
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: ${image.app}
+          command: [python3, -u, /code/prices.py]
+          env:
+            - name: VERSION
+              value: "v2"
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 2
+          resources:
+            requests:
+              cpu: 20m
+              memory: 48Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: code
+              mountPath: /code
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: code
+          configMap:
+            name: code
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: webshop
+  namespace: akslab-app
+  labels:
+    app.kubernetes.io/name: webshop
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: webshop
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: webshop
+    spec:
+      serviceAccountName: webshop
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: ${image.app}
+          command: [python3, -u, /code/caller.py]
+          readinessProbe:
+            exec:
+              command: [/bin/sh, -c, "cat /tmp/status; grep -q '^ok' /tmp/status"]
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 2
+          resources:
+            requests:
+              cpu: 20m
+              memory: 48Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: code
+              mountPath: /code
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: code
+          configMap:
+            name: code
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: visitor
+  namespace: akslab-app
+  labels:
+    app.kubernetes.io/name: visitor
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: visitor
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: visitor
+    spec:
+      serviceAccountName: visitor
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: ${image.app}
+          command: [python3, -u, /code/caller.py]
+          readinessProbe:
+            exec:
+              command: [/bin/sh, -c, "test -f /tmp/status"]
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 2
+          resources:
+            requests:
+              cpu: 20m
+              memory: 48Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: code
+              mountPath: /code
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: code
+          configMap:
+            name: code
+        - name: tmp
+          emptyDir: {}

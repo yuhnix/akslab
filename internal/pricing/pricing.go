@@ -238,7 +238,7 @@ func priceComponent(ctx context.Context, src Source, r Request, c Component, hou
 // billedUnits converts usage to the meter's own unit.
 func billedUnits(unit, per string, count, hours float64) (float64, string, error) {
 	switch {
-	case unit == "1 Hour" && per == "hour":
+	case (unit == "1 Hour" || unit == "1/Hour") && per == "hour":
 		return count * hours, "", nil
 	case unit == "1 Minute" && per == "hour":
 		return count * hours, "one minute per hour", nil
@@ -247,6 +247,8 @@ func billedUnits(unit, per string, count, hours float64) (float64, string, error
 	case unit == "1/Day" && per == "startedDay":
 		// A session can cross midnight UTC, so count one extra calendar day.
 		return count * (math.Floor(hours/24) + 2), "worst case: session crosses midnight UTC", nil
+	case unit == "1/Month" && per == "session": // a subscription that is not divided by hours
+		return count, "", nil
 	case unit == "1 GB" && per == "session":
 		return count, "assumed usage", nil
 	}

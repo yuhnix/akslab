@@ -35,7 +35,7 @@
               "skuName": { "type": "string" },
               "armSkuName": { "type": "string" },
               "meterName": { "type": "string" },
-              "unitOfMeasure": { "enum": ["1 Hour", "1 Minute", "1/Day", "1/Month", "1 GB", "1 GB/Month"] },
+              "unitOfMeasure": { "enum": ["1 Hour", "1/Hour", "1 Minute", "1/Day", "1/Month", "1 GB", "1 GB/Month"] },
               "excludeProductNameContains": { "type": "array", "items": { "type": "string" } },
               "excludeSkuNameContains": { "type": "array", "items": { "type": "string" } },
               "tier": { "enum": ["highest-price"] }

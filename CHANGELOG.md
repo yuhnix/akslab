@@ -25,6 +25,9 @@ First implementation. Not accepted on live Azure.
   probes, network security groups, cluster DNS, admission webhooks and internal load
   balancers. Six customer requests: a nightly job, a limited namespace, autoscaling, a copy
   of a disk, vault secrets as files and availability zones.
+- Six tutorials about advanced setups, AKS-033 to AKS-038: GitOps with Flux, the Istio add-on,
+  Cilium with rules about names and HTTP, managed Prometheus and Grafana, an MCP server, and
+  an AI agent with Azure OpenAI. AKSLab deploys the cluster; the learner adds the rest.
 - Clusters can enforce network policies, with Azure CNI powered by Cilium.
 - Ten other scenarios, AKS-001 to AKS-010, all `experimental`: registry access, disks, node
   pools, workload identity, address space, namespace access, upgrades, private

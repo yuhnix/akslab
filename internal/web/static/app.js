@@ -43,6 +43,7 @@ const products = {
   network: ['azure/network', 'Azure Virtual Network'], address: ['azure/address', 'Public IP address'],
   firewall: ['azure/firewall', 'Azure Firewall'], vault: ['azure/vault', 'Azure Key Vault'], storage: ['azure/storage', 'Storage account'],
   vm: ['azure/vm', 'Azure virtual machine'], nodes: ['azure/nodes', 'Virtual machine scale sets'],
+  monitor: ['azure/monitor', 'Azure Monitor'], grafana: ['azure/grafana', 'Azure Managed Grafana'], openai: ['azure/openai', 'Azure OpenAI'],
   pod: ['kubernetes/pod', 'Kubernetes Pod'], deploy: ['kubernetes/deploy', 'Kubernetes Deployment'], svc: ['kubernetes/svc', 'Kubernetes Service'],
   pvc: ['kubernetes/pvc', 'Persistent volume claim'], ns: ['kubernetes/ns', 'Kubernetes namespace'], role: ['kubernetes/role', 'Kubernetes role'],
 };
@@ -58,8 +59,18 @@ const uses = {
   'aks-023': ['vm', 'network', 'aks'], 'aks-024': ['network', 'aks'], 'aks-025': ['pod', 'aks'], 'aks-026': ['svc', 'network', 'aks'],
   'aks-027': ['pod', 'aks'], 'aks-028': ['ns', 'aks'], 'aks-029': ['deploy', 'aks'], 'aks-030': ['disk', 'aks'],
   'aks-031': ['vault', 'identity', 'aks'], 'aks-032': ['nodes', 'aks'],
+  'aks-033': ['deploy', 'aks'], 'aks-034': ['svc', 'aks'], 'aks-035': ['network', 'aks'], 'aks-036': ['grafana', 'monitor', 'aks'],
+  'aks-037': ['pod', 'role', 'aks'], 'aks-038': ['openai', 'identity', 'aks'],
 };
-const stepProducts = { 'aks-014': ['network', 'identity', 'aks', 'role', 'deploy', 'address'] };
+const stepProducts = {
+  'aks-014': ['network', 'identity', 'aks', 'role', 'deploy', 'address'],
+  'aks-033': ['aks', 'aks', 'deploy', 'deploy'],
+  'aks-034': ['aks', 'ns', 'pod', 'svc', 'svc'],
+  'aks-035': ['aks', 'ns', 'pod', 'pod', 'pod'],
+  'aks-036': ['monitor', 'grafana', 'aks', 'pod', 'monitor'],
+  'aks-037': ['deploy', 'role', 'pod', 'pod', 'role'],
+  'aks-038': ['openai', 'identity', 'pod', 'deploy'],
+};
 const usesOf = (id) => uses[id] || ['aks'];
 
 function product(key, cls = '') {
@@ -67,7 +78,7 @@ function product(key, cls = '') {
   return h('span', { class: 'product ' + cls }, h('img', { src: `icons/${file}.svg`, alt: '', width: 24, height: 24 }), name);
 }
 
-/** The architecture that the tutorial builds. */
+/** The architecture that the first tutorial builds. */
 function diagram() {
   const tile = (key, x, y, size, label) => {
     const pad = size * .22;
@@ -210,6 +221,7 @@ const serviceJob = (job) => job.kind === 'prepare-bootstrap' || job.kind === 'bo
 const jobNames = { 'prepare-bootstrap': 'Preflight of the expiry service', bootstrap: 'Installing the expiry service', prepare: 'Preflight', start: 'Start', check: 'Check', destroy: 'Destroy', refresh: 'Refresh' };
 
 const groups = [
+  ['Tutorials', 'Set up something advanced, one explained step at a time.', ['tutorial']],
   ['Incidents', 'Something is broken. Find the cause and repair it.', ['break-fix']],
   ['Customer requests', 'Everything works, and the customer wants something new.', ['request']],
   ['Build and operate', 'Design a platform, or keep one running.', ['build', 'day-2']],
@@ -234,7 +246,7 @@ function browsePage() {
     h('p', { class: 'tally' }, h('progress', { value: done, max: all.length, 'aria-label': 'Completed labs' }), `${done} of ${all.length} labs completed`),
     ...groups.map(([title, text, modes]) => h('section', { class: 'group' },
       h('div', { class: 'group-head' }, h('h2', {}, title), h('p', { class: 'muted' }, text)),
-      h('ul', { class: 'cards' }, all.filter((s) => modes.includes(s.mode)).map(card)))),
+      h('ul', { class: 'cards' }, all.filter((s) => s !== first && modes.includes(s.mode)).map(card)))),
   ].filter(Boolean);
 }
 
@@ -452,7 +464,7 @@ function sessionPage(s) {
     running && h('p', { class: 'working', 'aria-live': 'polite' }, running.messages.at(-1) || jobNames[running.kind] + ' is running'),
     s.expired && !running && h('p', { class: 'notice warn' }, 'The lifetime has passed. The expiry service removes this lab; Destroy does it now and confirms the result.'),
     s.state === 'CLEANUP_PENDING' && !running && h('p', { class: 'notice bad' }, 'Azure has not finished the removal, so costs may continue. Destroy again; the expiry service also keeps trying.'),
-    s.state === 'COMPLETED' && !running && h('p', { class: 'notice good' }, (tutorial ? 'All steps are done: you built a working cluster. ' : 'All checks passed. ') + 'Destroy the session to stop the costs.'),
+    s.state === 'COMPLETED' && !running && h('p', { class: 'notice good' }, (tutorial ? 'All steps are done, and everything works. ' : 'All checks passed. ') + 'Destroy the session to stop the costs.'),
     h('div', { class: 'tabs', role: 'tablist', onkeydown: arrows }, tabs.map(([tid, label]) => h('button', { type: 'button', role: 'tab', id: 'tab-' + tid, 'aria-controls': 'panel', 'aria-selected': String(tid === current),
       tabindex: tid === current ? '0' : '-1', onclick: () => { tab = tid; draw(); } }, label))),
     h('section', { class: 'panel', role: 'tabpanel', id: 'panel', 'aria-labelledby': 'tab-' + current }, panels[current]()),

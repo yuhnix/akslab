@@ -16,6 +16,8 @@ Every scenario so far starts with a cluster that a backend deployed. A beginner 
 - The first check that sees the cluster authorizes the expiry service on the node group, as `start` does for other scenarios.
 - `destroy` also waits for every other resource group that a cluster of the session manages. It names such a group but never deletes it, because AKSLab did not choose its name.
 
+- (2026-12-26) Tutorials about additions to a cluster do not begin empty: a backend deploys the cluster, and the steps start where they become interesting. They use only add-ons that Azure supports, no charts installed by hand. AKS-033 lets Flux read this public repository, so that nobody needs a repository of their own.
+
 ## Consequences
 
 A cluster that is never checked depends on AKS to remove its own node group after the session group is deleted. That is how AKS works, but the expiry service cannot step in then. What a learner creates outside the session group is not removed; the assignment says so.

@@ -83,7 +83,7 @@ $ akslab check
 $ akslab destroy
 ```
 
-The tutorial needs no `--iac`: `akslab start aks-014`. `akslab --help` lists every command.
+The first tutorial needs no `--iac`: `akslab start aks-014`. `akslab --help` lists every command.
 
 ## Scenarios
 
@@ -121,17 +121,25 @@ The tutorial needs no `--iac`: `akslab start aks-014`. `akslab --help` lists eve
 | AKS-030 | A Copy to Practice On | storage | request | intermediate | EUR 1.00 |
 | AKS-031 | The Password as a File | identity | request | advanced | EUR 1.00 |
 | AKS-032 | One Datacenter Down | scheduling | request | advanced | EUR 1.90 |
+| AKS-033 | GitOps with Flux | operations | tutorial | intermediate | EUR 1.30 |
+| AKS-034 | Service Mesh with Istio | networking | tutorial | advanced | EUR 1.30 |
+| AKS-035 | Network Security with Cilium | networking | tutorial | advanced | EUR 1.40 |
+| AKS-036 | Observability with Prometheus and Grafana | operations | tutorial | intermediate | EUR 8.10 |
+| AKS-037 | An MCP Server in AKS | identity | tutorial | intermediate | EUR 1.30 |
+| AKS-038 | An AI Agent in AKS | identity | tutorial | advanced | EUR 1.30 |
 
 In an *incident* something is broken. In a *request* everything works, and a customer
 wants something new: you choose the design, and the running application must stay healthy.
-The *tutorial* starts with an empty resource group: you build the cluster yourself, in six
-explained steps that are checked one by one. New to AKS? Begin there, in the
-[web interface](#web-interface).
+A *tutorial* explains everything, in steps that are checked one by one. New to AKS? Begin
+with AKS-014, in the [web interface](#web-interface): you build a cluster yourself, from an
+empty resource group. The tutorials from AKS-033 on start with a running cluster and add
+something advanced to it.
 
-Estimates are for a lifetime of two hours, or three for AKS-007, AKS-010 and
-AKS-014 (`--ttl 3h`), in West Europe on 25 and 26 December 2026, including 21% tax and a cleanup margin. AKS-009 and
+Estimates are for a lifetime of two hours, or three for AKS-007, AKS-010 and all
+tutorials (`--ttl 3h`), in West Europe on 25 and 26 December 2026, including 21% tax and a cleanup margin. AKS-009 and
 AKS-010 contain a firewall and are refused until you
-[allow expensive profiles](docs/cost-and-safety.md#limits).
+[allow expensive profiles](docs/cost-and-safety.md#limits). Most of the price of AKS-036 is the
+monthly fee for one Grafana user, so it needs `--accept-cost` with the default limits.
 
 ## Safety in short
 
@@ -156,6 +164,7 @@ Details, limits and the emergency procedure: [cost and safety](docs/cost-and-saf
 | AKS-001: fault, validation, forbidden workarounds | simulated | fault and pre-repair score (15/100) shown; repair and workarounds **not yet** |
 | AKS-002 to AKS-013: the same | simulated | **not yet** |
 | AKS-015 to AKS-032: the same | simulated; eleven of them (015 to 017, 019 to 022, 025, 027 to 029) also on a local Kubernetes cluster, from the starting state to 100/100 with the commands in `solution.md` | **not yet** |
+| AKS-033 to AKS-038: every step, with the manifests from `steps.md` | simulated; AKS-034 (with upstream Istio 1.30) and AKS-037 also on a local Kubernetes cluster to 100/100; the agent of AKS-038 there with a stand-in for the model; of AKS-035 and AKS-036 only the applications and manifests | **not yet** |
 | Expiry service: script against simulated Azure, registry against Azurite | tested | installed, sweeping, uninstalled and installed again; removal of an expired lab **not yet** |
 | Real cost compared with the estimate | – | **not yet** |
 

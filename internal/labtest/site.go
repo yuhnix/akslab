@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"slices"
 	"strings"
@@ -20,10 +21,16 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/yaml"
+	customfake "k8s.io/client-go/dynamic/fake"
+	k8s "k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
+	"k8s.io/client-go/kubernetes/scheme"
 	k8stesting "k8s.io/client-go/testing"
 
 	akslab "github.com/yuhnix/akslab"
@@ -83,6 +90,7 @@ type Site struct {
 	VM       string // output of a script on the session VM
 	Err      error  // returned by every Azure call
 	Kube     *fake.Clientset
+	Custom   *customfake.FakeDynamicClient // objects of add-ons
 	Secrets  map[string]string
 }
 
@@ -109,7 +117,8 @@ func New(t *testing.T, id string) *Site {
 	own.Spec.Setup.Operations = slices.Clone(own.Spec.Setup.Operations)
 	own.Spec.Validation.Checks = slices.Clone(own.Spec.Validation.Checks)
 	sc := &own
-	s := &Site{T: t, Scenario: sc, Docs: map[string]any{}, Secrets: map[string]string{}, Kube: fake.NewClientset()}
+	s := &Site{T: t, Scenario: sc, Docs: map[string]any{}, Secrets: map[string]string{}, Kube: fake.NewClientset(),
+		Custom: customfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), kubernetes.CustomKinds)}
 	res := map[string]session.Resource{
 		"identity":       {ResourceID: Group + "/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id", Name: "id", PrincipalID: Principal, ClientID: Client},
 		"vault":          {ResourceID: VaultID, Name: "kv", URI: "https://kv.vault.azure.net/"},
@@ -142,15 +151,57 @@ func New(t *testing.T, id string) *Site {
 			t.Fatal(err)
 		}
 		s.Node("system-0", "system", nil)
+		// The API server also makes a service account called default.
+		_ = s.Kube.Tracker().Add(&corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: "default", Namespace: Namespace}})
 		// The API server gives every namespace a label with its name.
 		n, err := s.Kube.CoreV1().Namespaces().Get(context.Background(), Namespace, metav1.GetOptions{})
 		s.must(err)
-		n.Labels[corev1.LabelMetadataName] = Namespace
+		metav1.SetMetaDataLabel(&n.ObjectMeta, corev1.LabelMetadataName, Namespace)
 		_, err = s.Kube.CoreV1().Namespaces().Update(context.Background(), n, metav1.UpdateOptions{})
 		s.must(err)
 	}
 	s.kubernetesBaseline()
 	return s
+}
+
+// Client connects to the simulated cluster as AKSLab does.
+func (s *Site) Client() k8s.Interface { return kubernetes.Client{Interface: s.Kube, Custom: s.Custom} }
+
+// Write creates or replaces the objects of a manifest of any kind, as kubectl does.
+func (s *Site) Write(text string) {
+	s.T.Helper()
+	ctx, decoder := context.Background(), yaml.NewYAMLOrJSONDecoder(strings.NewReader(text), 4096)
+	for {
+		var o unstructured.Unstructured
+		err := decoder.Decode(&o.Object)
+		if errors.Is(err, io.EOF) {
+			return
+		}
+		s.must(err)
+		kind, _ := meta.UnsafeGuessKindToResource(o.GroupVersionKind())
+		if _, custom := kubernetes.CustomKinds[kind]; custom {
+			api := s.Custom.Resource(kind).Namespace(o.GetNamespace())
+			_ = api.Delete(ctx, o.GetName(), metav1.DeleteOptions{})
+			_, err = api.Create(ctx, &o, metav1.CreateOptions{})
+			s.must(err)
+			continue
+		}
+		typed, err := scheme.Scheme.New(o.GroupVersionKind())
+		s.must(err)
+		s.must(runtime.DefaultUnstructuredConverter.FromUnstructured(o.Object, typed))
+		_ = s.Kube.Tracker().Delete(kind, o.GetNamespace(), o.GetName())
+		s.must(s.Kube.Tracker().Create(kind, typed, o.GetNamespace()))
+	}
+}
+
+// Resource adds a resource to the group of the session, with its properties.
+func (s *Site) Resource(kind, name string, properties, more Object) string {
+	id := Group + "/providers/" + kind + "/" + name
+	s.PutFull(id, properties, more)
+	s.Append(Group+"/resources", name, nil)
+	list := s.Docs[strings.ToLower(Group+"/resources")].(Object)["value"].(List)
+	maps.Copy(list[len(list)-1].(Object), Object{"id": id, "type": kind})
+	return id
 }
 
 // Pool describes a node pool as ARM returns it.
@@ -210,6 +261,12 @@ func (s *Site) azureBaseline() {
 	s.Put(nodes, Object{"addressPrefix": "10.20.0.0/24"})
 
 	switch s.Scenario.Metadata.ID {
+	case "aks-033":
+		s.Clear(ClusterID + "/providers/Microsoft.KubernetesConfiguration/extensions")
+		s.Clear(ClusterID + "/providers/Microsoft.KubernetesConfiguration/fluxConfigurations")
+	case "aks-036", "aks-038":
+		s.Clear(Group + "/resources")
+		s.Clear(ClusterID + "/providers/Microsoft.Insights/dataCollectionRuleAssociations")
 	case "aks-014": // nothing exists yet
 		s.Docs = map[string]any{}
 		s.Clear(Group + "/resources")
@@ -332,6 +389,17 @@ func (s *Site) kubernetesBaseline() {
 		s.Stuck("Unhealthy", "Readiness probe failed: cannot reach the order data: curl exit 6, HTTP 000\n")
 	case "aks-011", "aks-012", "aks-013", "aks-020", "aks-026", "aks-027", "aks-028", "aks-029", "aks-032":
 		s.Running("system-0", "system-0")
+	case "aks-034":
+		s.Running("system-0")
+	case "aks-035":
+		s.Running("system-0")
+	case "aks-036":
+		s.Running("system-0", "system-0")
+	case "aks-037":
+		s.Ready("webshop", 2)
+	case "aks-038":
+		s.Stuck("Failed", "Error: configmap \"shop-settings\" not found")
+		s.Ready("mcp", 1)
 	case "aks-015":
 		s.Stuck("Unhealthy", "Readiness probe failed: cannot fetch the menu: curl exit 7, HTTP 000\n")
 		s.Ready("menu", 2)
@@ -555,7 +623,12 @@ func (s *Site) review(action k8stesting.Action) (bool, runtime.Object, error) {
 		}
 		named := slices.ContainsFunc(subjects, func(sub rbacv1.Subject) bool { return sub.Kind == "ServiceAccount" && sub.Name == account })
 		r.Status.Allowed = r.Status.Allowed || named && slices.ContainsFunc(rules, func(rule rbacv1.PolicyRule) bool {
-			return (slices.Contains(rule.Resources, a.Resource) || slices.Contains(rule.Resources, "*")) && (slices.Contains(rule.Verbs, a.Verb) || slices.Contains(rule.Verbs, "*"))
+			resource := a.Resource
+			if a.Subresource != "" {
+				resource += "/" + a.Subresource
+			}
+			return (slices.Contains(rule.Resources, resource) || slices.Contains(rule.Resources, "*")) &&
+				(len(rule.ResourceNames) == 0 || slices.Contains(rule.ResourceNames, a.Name)) && (slices.Contains(rule.Verbs, a.Verb) || slices.Contains(rule.Verbs, "*"))
 		})
 	}
 	everywhere, err := s.Kube.Tracker().List(group.WithResource("clusterrolebindings"), group.WithKind("ClusterRoleBinding"), "")

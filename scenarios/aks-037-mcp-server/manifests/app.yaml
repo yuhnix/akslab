@@ -1,0 +1,239 @@
+# Placeholders are filled in by the engine, see docs/scenario-authoring.md.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: akslab-app
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mcp
+  namespace: akslab-app
+automountServiceAccountToken: true
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: assistant
+  namespace: akslab-app
+data:
+  server.py: |
+    """A small MCP server. An assistant sends JSON-RPC messages to /mcp; every tool is one
+    request to the Kubernetes API, with the permissions of this Pod and no others."""
+    import json, os, ssl, urllib.error, urllib.parse, urllib.request
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    ACCOUNT = "/var/run/secrets/kubernetes.io/serviceaccount/"
+    NAMESPACE = os.environ["NAMESPACE"]
+    VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"]
+    NAME = {"type": "string", "pattern": "^[a-z0-9.-]+$"}
+
+
+    def kubernetes(path, method="GET", body=None, kind="application/json", raw=False):
+        with open(ACCOUNT + "token") as f:
+            headers = {"Authorization": "Bearer " + f.read(), "Content-Type": kind}
+        request = urllib.request.Request("https://kubernetes.default.svc" + path, body, headers, method=method)
+        trust = ssl.create_default_context(cafile=ACCOUNT + "ca.crt")
+        with urllib.request.urlopen(request, timeout=10, context=trust) as answer:
+            text = answer.read().decode(errors="replace")
+            return text if raw else json.loads(text)
+
+
+    def list_pods():
+        out = []
+        for p in kubernetes(f"/api/v1/namespaces/{NAMESPACE}/pods")["items"]:
+            states = [s for c in p["status"].get("containerStatuses", []) for s in [c["state"].get("waiting")] if s]
+            ready = any(c["type"] == "Ready" and c["status"] == "True" for c in p["status"].get("conditions", []))
+            out.append({"pod": p["metadata"]["name"], "phase": p["status"]["phase"], "ready": ready, "waiting": states})
+        return out
+
+
+    def list_deployments():
+        found = kubernetes(f"/apis/apps/v1/namespaces/{NAMESPACE}/deployments")["items"]
+        return [{"deployment": d["metadata"]["name"], "wanted": d["spec"]["replicas"], "ready": d["status"].get("readyReplicas", 0),
+                 "containers": d["spec"]["template"]["spec"]["containers"]} for d in found]
+
+
+    def list_events():
+        found = kubernetes(f"/api/v1/namespaces/{NAMESPACE}/events")["items"]
+        return [{"object": e["involvedObject"].get("name"), "type": e["type"], "reason": e["reason"], "message": e.get("message")} for e in found[-40:]]
+
+
+    def read_log(pod):
+        return kubernetes(f"/api/v1/namespaces/{NAMESPACE}/pods/{urllib.parse.quote(pod, safe='')}/log?tailLines=40", raw=True)
+
+
+    def restart_deployment(deployment):
+        from datetime import datetime, timezone
+        note = {"kubectl.kubernetes.io/restartedAt": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        patch = {"spec": {"template": {"metadata": {"annotations": note}}}}
+        path = f"/apis/apps/v1/namespaces/{NAMESPACE}/deployments/{urllib.parse.quote(deployment, safe='')}"
+        kubernetes(path, "PATCH", json.dumps(patch).encode(), "application/strategic-merge-patch+json")
+        return f"{deployment} is restarting"
+
+
+    TOOLS = {
+        "list_pods": (list_pods, "List the Pods and whether they are ready.", {}, True),
+        "list_deployments": (list_deployments, "List the Deployments with their containers.", {}, True),
+        "list_events": (list_events, "List recent events, which tell why something does not start.", {}, True),
+        "read_log": (read_log, "Read the last lines a Pod wrote.", {"pod": NAME}, True),
+        "restart_deployment": (restart_deployment, "Restart a Deployment. Changes the cluster.", {"deployment": NAME}, False),
+    }
+
+
+    def describe(name):
+        _, text, fields, reads = TOOLS[name]
+        schema = {"type": "object", "properties": fields, "required": list(fields), "additionalProperties": False}
+        return {"name": name, "description": text, "inputSchema": schema, "annotations": {"readOnlyHint": reads}}
+
+
+    def call(name, arguments):
+        print("tool", name, json.dumps(arguments), flush=True)
+        try:
+            result, failed = TOOLS[name][0](**arguments), False
+        except urllib.error.HTTPError as e:  # Kubernetes explains why it refuses
+            result, failed = json.loads(e.read()).get("message", str(e)), True
+        except (OSError, TypeError, ValueError) as e:
+            result, failed = str(e), True
+        text = result if isinstance(result, str) else json.dumps(result)
+        return {"content": [{"type": "text", "text": text}], "isError": failed}
+
+
+    def answer(message):
+        method, params = message.get("method"), message.get("params") or {}
+        if method == "initialize":
+            wanted = params.get("protocolVersion")
+            return {"protocolVersion": wanted if wanted in VERSIONS else VERSIONS[0], "capabilities": {"tools": {}},
+                    "serverInfo": {"name": "akslab", "version": "1.0.0"}}
+        if method == "ping":
+            return {}
+        if method == "tools/list":
+            return {"tools": [describe(name) for name in TOOLS]}
+        if method == "tools/call" and params.get("name") in TOOLS:
+            return call(params["name"], params.get("arguments") or {})
+        return None
+
+
+    class Handler(BaseHTTPRequestHandler):
+        def reply(self, status, body=None):
+            raw = b"" if body is None else json.dumps(body).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def do_GET(self):
+            self.reply(200 if self.path == "/healthz" else 405)
+
+        def do_POST(self):
+            # A web page in somebody's browser must not be able to use the tools.
+            origin = urllib.parse.urlparse(self.headers.get("Origin", "http://localhost")).hostname
+            if self.path != "/mcp" or origin not in ("localhost", "127.0.0.1"):
+                return self.reply(403)
+            try:
+                message = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 100000)))
+            except ValueError:
+                return self.reply(400)
+            if not isinstance(message, dict) or "id" not in message:
+                return self.reply(202)  # a notification needs no answer
+            result = answer(message)
+            body = {"jsonrpc": "2.0", "id": message["id"]}
+            body.update({"result": result} if result is not None else {"error": {"code": -32601, "message": "unknown method or tool"}})
+            self.reply(200, body)
+
+        def log_message(self, *_):
+            pass
+
+
+    ThreadingHTTPServer(("", 8080), Handler).serve_forever()
+  client.py: |
+    """Calls one tool of an MCP server, as an assistant does: python3 client.py <tool> [json]"""
+    import json, os, sys, urllib.request
+
+    URL = os.environ.get("MCP_URL", "http://mcp:8080/mcp")
+
+
+    def send(method, params=None, number=None):
+        message = {"jsonrpc": "2.0", "method": method, "params": params or {}}
+        if number is not None:
+            message["id"] = number
+        headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+        with urllib.request.urlopen(urllib.request.Request(URL, json.dumps(message).encode(), headers), timeout=15) as answer:
+            raw = answer.read()
+        return json.loads(raw)["result"] if raw else None
+
+
+    hello = send("initialize", {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "client", "version": "1"}}, 1)
+    send("notifications/initialized")
+    print("connected to", hello["serverInfo"]["name"], "with protocol", hello["protocolVersion"])
+    print("tools:", ", ".join(t["name"] for t in send("tools/list", {}, 2)["tools"]))
+    if len(sys.argv) > 1:
+        arguments = json.loads(sys.argv[2]) if len(sys.argv) > 2 else {}
+        result = send("tools/call", {"name": sys.argv[1], "arguments": arguments}, 3)
+        text = result["content"][0]["text"]
+        print(text)
+        if os.path.exists("/dev/termination-log"):
+            with open("/dev/termination-log", "w") as f:
+                f.write(text[:3000])
+        sys.exit(1 if result["isError"] else 0)
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: webshop
+  namespace: akslab-app
+  labels:
+    app.kubernetes.io/name: webshop
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: webshop
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: webshop
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654
+        runAsGroup: 1654
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: ${image.web}
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 2
+          resources:
+            requests:
+              cpu: 20m
+              memory: 96Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

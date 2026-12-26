@@ -327,7 +327,25 @@ type Cluster struct {
 		Network struct {
 			PluginMode   string `json:"networkPluginMode"`
 			OutboundType string `json:"outboundType"`
+			Advanced     struct {
+				Enabled  bool `json:"enabled"`
+				Security struct {
+					Enabled  bool   `json:"enabled"`
+					Policies string `json:"advancedNetworkPolicies"`
+				} `json:"security"`
+			} `json:"advancedNetworking"`
 		} `json:"networkProfile"`
+		ServiceMesh struct {
+			Mode  string `json:"mode"`
+			Istio struct {
+				Revisions []string `json:"revisions"`
+			} `json:"istio"`
+		} `json:"serviceMeshProfile"`
+		Monitor struct {
+			Metrics struct {
+				Enabled bool `json:"enabled"`
+			} `json:"metrics"`
+		} `json:"azureMonitorProfile"`
 		AutoUpgrade struct {
 			Channel       string `json:"upgradeChannel"`
 			NodeOSChannel string `json:"nodeOSUpgradeChannel"`
