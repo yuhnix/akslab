@@ -23,6 +23,30 @@ let checked = null;      // the step the user had checked last
 const opened = new Set(); // steps whose commands are shown
 let dismissed = null;    // a job error the user closed
 
+const systemDark = matchMedia('(prefers-color-scheme: dark)');
+const isDark = () => (document.documentElement.dataset.theme || (systemDark.matches ? 'dark' : 'light')) === 'dark';
+function showTheme() {
+  const label = isDark() ? 'Switch to light mode' : 'Switch to dark mode';
+  const button = document.getElementById('theme');
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  document.getElementById('moon').toggleAttribute('hidden', isDark());
+  document.getElementById('sun').toggleAttribute('hidden', !isDark());
+}
+document.getElementById('theme').addEventListener('click', () => {
+  const next = isDark() ? 'light' : 'dark';
+  if ((next === 'dark') === systemDark.matches) { // back to following the system
+    localStorage.removeItem('theme');
+    delete document.documentElement.dataset.theme;
+  } else {
+    localStorage.setItem('theme', next);
+    document.documentElement.dataset.theme = next;
+  }
+  showTheme();
+});
+systemDark.addEventListener('change', showTheme);
+showTheme();
+
 /** Creates an element. Text always becomes a text node, never markup. */
 function h(tag, props = {}, ...children) {
   const el = document.createElement(tag);
@@ -537,7 +561,20 @@ function hintsPanel(s) {
   return h('div', {},
     s.hints.map((text, i) => { const el = prose(text); el.prepend(h('h2', {}, `Hint ${i + 1}`)); return el; }),
     !s.hints.length && h('p', { class: 'muted' }, 'Hints go from a direction to look in to almost the answer.'),
-    rest > 0 && h('div', { class: 'actions' }, h('button', { type: 'button', id: 'hint', disabled: busy(), onclick: () => act('hint', { session: s.id }) }, `Show hint ${s.hints.length + 1} of ${s.hintsTotal}`)));
+    rest === 0 && h('p', { class: 'notice' }, s.steps ? 'Still stuck? Every step has the complete commands.' : 'Still stuck? The solution explains the answer, with the commands for every step.'),
+    h('div', { class: 'actions' }, rest > 0 && h('button', { type: 'button', class: 'primary', id: 'hint', disabled: busy(), onclick: () => act('hint', { session: s.id }) }, `Show hint ${s.hints.length + 1} of ${s.hintsTotal}`), answerButton(s, rest === 0)));
+}
+
+/** The way out for who is stuck: the commands of the tutorial step, or the solution. */
+function answerButton(s, primary) {
+  const cls = primary ? 'primary' : '';
+  const n = Math.min(step ?? s.stepsDone, s.steps ? s.steps.length - 1 : 0);
+  if (s.steps) return h('button', { type: 'button', class: cls, id: 'answer', onclick: () => { opened.add(n); tab = 'steps'; draw(); } }, `Show the commands of step ${n + 1}`);
+  const show = () => { tab = 'solution'; draw(); };
+  if (s.solution) return h('button', { type: 'button', class: cls, id: 'answer', onclick: show }, 'Go to the solution');
+  return h('button', { type: 'button', class: cls, id: 'answer', disabled: busy(),
+    onclick: () => confirm('Show the solution?', 'You see the complete answer, with the commands for every step. The session records this, but you can still carry out the steps and check your work.', 'Show solution',
+      () => { tab = 'solution'; act('solution', { session: s.id }); }) }, 'Show the solution');
 }
 
 function resultPanel(s) {
@@ -552,14 +589,14 @@ function resultPanel(s) {
       h('span', { class: 'state ' + tone[c.state] }, c.state),
       h('div', {}, h('strong', {}, c.title), c.state !== 'PASS' && h('p', {}, c.feedback),
         c.state !== 'PASS' && c.evidence && h('ul', {}, c.evidence.map((x) => h('li', {}, x)))),
-      h('span', { class: 'muted' }, `${c.points}/${c.maxPoints}`)))));
+      h('span', { class: 'muted' }, `${c.points}/${c.maxPoints}`)))),
+    r.score < r.maxScore && h('div', { class: 'actions' }, s.hints.length < s.hintsTotal && h('button', { type: 'button', id: 'to-hints', onclick: () => { tab = 'hints'; draw(); } }, 'Go to the hints'), answerButton(s, false)));
 }
 
 function solutionPanel(s) {
   if (s.solution) return prose(s.solution);
-  return h('div', {}, h('p', {}, 'The solution explains the cause, the repair and why the shortcuts are wrong.'),
-    h('div', { class: 'actions' }, h('button', { type: 'button', id: 'solution', disabled: busy(),
-      onclick: () => confirm('Show the solution?', 'This reveals the complete solution and is recorded in the session.', 'Show solution', () => act('solution', { session: s.id })) }, 'Show solution')));
+  return h('div', {}, h('p', {}, 'The solution explains the answer, with the commands for every step, and why the shortcuts are wrong.'),
+    h('div', { class: 'actions' }, answerButton(s, false)));
 }
 
 function activityPanel(s) {

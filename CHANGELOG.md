@@ -35,5 +35,7 @@ First implementation. Not accepted on live Azure.
 - Scenarios can use a private cluster, extra 2-vCPU nodes or VMs, a key vault, a
   firewall and the previous Kubernetes minor version. Approving a D4as size also
   approves the D2as size of the same series.
+- `akslab web` has a button for light and dark mode, and leads from the hints and the result
+  to the complete solution. In the terminal the last hint does so too.
 
 Schema versions: scenario `akslab.io/v1alpha1`, outputs 1, report 1, registry 1.

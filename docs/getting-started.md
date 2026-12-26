@@ -58,7 +58,7 @@ $ akslab check
 ```
 
 Your own `~/.kube/config` is not touched. `akslab hint` gives the next of three
-hints and `akslab solution` the answer. `akslab reset` starts over with a new
+hints and `akslab solution` the complete answer, with the commands for every step. `akslab reset` starts over with a new
 deployment, at a new cost.
 
 `akslab list` shows the other scenarios. Two things to know beforehand:

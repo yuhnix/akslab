@@ -512,6 +512,13 @@ func (a *app) hintCmd() *cobra.Command {
 				return nil
 			}
 			fmt.Fprintf(a.out, "%s\n\n%s\n", a.color(bold, fmt.Sprintf("Hint %d of %d", n, total)), text)
+			if n == total {
+				next := "`akslab solution` explains the answer, with the commands for every step."
+				if sc, err := e.ScenarioOf(s); err == nil && sc.Spec.Documents.Steps != "" {
+					next = "`akslab challenge` has the commands of the step you are at."
+				}
+				fmt.Fprintln(a.out, "\nStill stuck? "+next)
+			}
 			return nil
 		},
 	}

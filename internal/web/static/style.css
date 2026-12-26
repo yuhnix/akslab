@@ -21,6 +21,7 @@
   --mono: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
   --gutter: max(1.25rem, calc((100% - 76rem) / 2));
 }
+:root[data-theme=light] { color-scheme: light; } :root[data-theme=dark] { color-scheme: dark; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; container-type: inline-size; min-height: 100vh; display: flex; flex-direction: column; background: var(--bg); color: var(--text); font: 1rem/1.6 Geist, system-ui, sans-serif; }
@@ -36,6 +37,8 @@ h3 { font-size: 1.05rem; margin: 1.5rem 0 .5rem; }
 .top nav { display: flex; gap: .25rem; }
 .top nav button { border-color: transparent; background: none; color: var(--muted); font-weight: 600; }
 .top nav button[aria-current] { background: var(--blue); color: var(--on-blue); }
+#theme { margin-left: auto; display: grid; place-items: center; width: 2.75rem; padding: 0; border-color: transparent; background: none; color: var(--muted); }
+#theme svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .todo { margin-left: .5rem; padding: .1rem .5rem; border-radius: 99px; background: var(--coral); color: var(--on-coral); font-size: .8125rem; }
 footer a { color: inherit; display: inline-flex; align-items: center; gap: .45rem; font-weight: 550; text-decoration: none; } footer a:hover { text-decoration: underline; }
 footer p { margin: .35rem 0; } footer .made-for { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; align-items: center; margin: .75rem 0; font-size: .9375rem; }
@@ -176,5 +179,5 @@ dialog::backdrop { background: rgb(8 16 38 / .6); }
   .panel { padding: 1.25rem; }
   .setup { grid-template-columns: auto minmax(0, 1fr); } .setup button { grid-column: 1 / -1; }
 }
-@media (max-width: 30rem) { .scroll table { font-size: .875rem; } tbody td.num:nth-child(2) { white-space: normal; } .copy pre { padding-top: 2.9rem; padding-right: 1.1rem; } .top nav button { padding-inline: .7rem; } fieldset { grid-template-columns: minmax(0, 1fr); } dl.facts { grid-template-columns: minmax(0, 1fr); gap: 0; } dl.facts dd { margin-bottom: .75rem; } }
+@media (max-width: 30rem) { .top nav { order: 1; flex-basis: 100%; margin-left: -.7rem; } .scroll table { font-size: .875rem; } tbody td.num:nth-child(2) { white-space: normal; } .copy pre { padding-top: 2.9rem; padding-right: 1.1rem; } .top nav button { padding-inline: .7rem; } fieldset { grid-template-columns: minmax(0, 1fr); } dl.facts { grid-template-columns: minmax(0, 1fr); gap: 0; } dl.facts dd { margin-bottom: .75rem; } }
 @media (prefers-reduced-motion: reduce) { .working::before, .flow { animation: none; } .card { transition: none; } .card:hover { transform: none; } }

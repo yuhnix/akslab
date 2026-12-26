@@ -183,6 +183,8 @@ func TestHintsAdvanceAndStop(t *testing.T) {
 	for _, want := range []string{"Hint 1 of 3", "Hint 2 of 3", "Hint 3 of 3", "Hint 3 of 3"} {
 		if _, out, _ := h.run(t, "", "hint"); !strings.Contains(out, want) {
 			t.Fatalf("want %q in %s", want, out)
+		} else if last := strings.HasPrefix(want, "Hint 3"); strings.Contains(out, "akslab solution") != last {
+			t.Fatalf("the way to the solution belongs with the last hint only: %s", out)
 		}
 	}
 }

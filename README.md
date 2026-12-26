@@ -66,6 +66,8 @@ new on every run; without it the page does not work.
 | On a remote machine | run `ssh -L 8321:127.0.0.1:8321 <host>` and open the address locally |
 | In the browser | install the expiry service, choose a scenario, approve its cost, start, ticket, steps, hints, check, solution, destroy |
 | In your terminal | `az login`, `init`, `doctor`, `bootstrap --uninstall`, and the `az` and `kubectl` work of the lab itself |
+| Light or dark | follows your system; the button at the top right switches, and this browser remembers it for this port |
+| Stuck | *Hints* and *Result* also lead to the complete solution, with the commands for every step |
 | Stopping | Ctrl-C stops the page, **not the lab**. Use *Destroy* to end the cost |
 
 Do not share the address: whoever has the secret and can reach the port can use your lab.
@@ -78,7 +80,7 @@ $ akslab estimate aks-001 --ttl 2h
 $ akslab start aks-001 --iac terraform   # or: --iac bicep; shows the cost and asks first
 $ akslab challenge                       # the ticket
 $ eval "$(akslab context --shell)"       # then use az, kubectl, k9s, the portal, ...
-$ akslab hint
+$ akslab hint                            # still stuck: akslab solution
 $ akslab check
 $ akslab destroy
 ```

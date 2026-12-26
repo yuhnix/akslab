@@ -492,6 +492,18 @@ func TestTutorialShowsItsSteps(t *testing.T) {
 	}
 }
 
+func TestThemeLoadsBeforeTheStyle(t *testing.T) {
+	h := newHarness(t)
+	_, page := h.call("GET", "/", "")
+	script, style := strings.Index(page, `<script src="theme.js"></script>`), strings.Index(page, "style.css")
+	if script < 0 || script > style {
+		t.Error("a chosen theme would flash")
+	}
+	if code, body := h.call("GET", "/theme.js", ""); code != 200 || !strings.Contains(body, "dataset.theme") {
+		t.Errorf("theme.js: %d", code)
+	}
+}
+
 func TestEveryScenarioHasProductIcons(t *testing.T) {
 	h := newHarness(t)
 	raw, err := static.ReadFile("static/app.js")
