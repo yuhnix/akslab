@@ -2,7 +2,8 @@
 
 ## 1. What you need
 
-- Linux or WSL2.
+- Linux or WSL2, with Go 1.26 or later, Git and `make` to
+  [build AKSLab](../README.md#quick-start).
 - **A dedicated Azure subscription** with nothing else in it, pay-as-you-go or
   another type with at least 8 free vCPUs of the Dasv5 or Dasv6 family in your region.
   With only Dasv6 quota, add `--vm-size Standard_D4as_v6` to `init`. Every scenario
@@ -10,7 +11,7 @@
 - On that subscription: **Owner**, or Contributor plus Role Based Access Control
   Administrator. Contributor alone is not enough, because AKSLab creates role
   assignments for the janitor and for your access to the lab cluster.
-- Azure CLI, `kubectl` and `kubelogin` (`az aks install-cli` installs the last two).
+- Azure CLI, `kubectl` and `kubelogin` (`sudo az aks install-cli` installs the last two).
 - Terraform 1.9 or later (tested with 1.17) for `--iac terraform`, or `az bicep install` for `--iac bicep`.
 
 ## 2. Enroll the subscription

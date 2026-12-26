@@ -15,30 +15,56 @@ removes everything.
 > Labs cost money while they exist: by estimate EUR 1 to 4 for a session in West
 > Europe. Use a subscription that contains nothing else.
 
-## Quick start
+## Requirements
 
-You need Linux or WSL2, Go 1.26 or later, the Azure CLI, `kubectl`, `kubelogin`, and
-Terraform or Bicep. You also need Owner rights on a dedicated Azure subscription. See
-[getting started](docs/getting-started.md) for quota and permissions.
+**To build:** Linux or WSL2, with
+
+| Tool | Version | |
+|---|---|---|
+| [Go](https://go.dev/doc/install) | 1.26 or later | `go version` |
+| Git and `make` | any | in every Linux distribution |
+
+That is enough to build AKSLab and look through the scenarios with `akslab list` and
+`akslab describe aks-001`. Node.js, Docker and a C compiler are not needed.
+
+**To do labs**, also:
+
+| What | Details |
+|---|---|
+| [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli-linux) | tested with 2.94 |
+| `kubectl` and `kubelogin` | `sudo az aks install-cli` installs both |
+| Bicep **or** Terraform | `az bicep install`, or [Terraform](https://developer.hashicorp.com/terraform/install) 1.9 or later. One is enough; on the command line choose with `--iac bicep` or `--iac terraform` |
+| A dedicated Azure subscription | with nothing else in it, and at least 8 free vCPUs of the Dasv5 or Dasv6 family |
+| Rights on that subscription | Owner, or Contributor plus Role Based Access Control Administrator |
+
+[Getting started](docs/getting-started.md) explains the subscription, permissions and first
+lab in more detail. Something wrong? See [troubleshooting](docs/troubleshooting.md).
+
+## Quick start
 
 **1. Build**
 
 ```console
 $ git clone https://github.com/yuhnix/akslab.git && cd akslab
-$ make build
-$ install bin/akslab ~/.local/bin/       # or any other directory in your PATH
+$ make build                                   # makes bin/akslab
+$ install -D bin/akslab ~/.local/bin/akslab    # or any other directory in your PATH
+$ akslab --version
 ```
+
+To update later: `git pull`, and repeat the last three commands. If `akslab` is not found,
+`~/.local/bin` is not in your `PATH`.
 
 **2. Set up, once**
 
 ```console
 $ az login --tenant <tenant-id>
-$ akslab init --subscription <subscription-id> --tenant <tenant-id> --authorized-ip <your-ip>/32
+$ az account list --output table         # shows the subscription and tenant IDs
+$ akslab init --subscription <subscription-id> --tenant <tenant-id> --authorized-ip <your-public-ip>/32
 $ akslab bootstrap                       # expiry service in Azure; or do this in the web interface
-$ akslab doctor                          # is everything ready?
+$ akslab doctor                          # is everything ready? if not, it says what to do
 ```
 
-**3. Do a lab**, in the [web interface](#web-interface) or on the
+**3. Start**: run `akslab web` for the [web interface](#web-interface), or use the
 [command line](#command-line). Both show the same session, so you can switch at any time.
 
 ## Web interface
