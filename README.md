@@ -12,8 +12,10 @@ removes everything.
 > [what is verified](#what-is-verified).
 
 > [!IMPORTANT]
-> Labs cost money while they exist: by estimate EUR 1 to 4 for a session in West
-> Europe. Use a subscription that contains nothing else.
+> **Use AKSLab at your own risk.** Labs cost money while they exist: by estimate EUR 1 to 4
+> for most sessions in West Europe. Every cost shown is an **estimate and can be far off**: your
+> Azure invoice decides, and you pay it. Check the cost in the Azure portal, and that a lab is
+> really gone afterwards. Use a subscription that contains nothing else.
 
 ## Requirements
 

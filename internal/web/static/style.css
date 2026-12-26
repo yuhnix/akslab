@@ -41,7 +41,7 @@ h3 { font-size: 1.05rem; margin: 1.5rem 0 .5rem; }
 #theme svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .todo { margin-left: .5rem; padding: .1rem .5rem; border-radius: 99px; background: var(--coral); color: var(--on-coral); font-size: .8125rem; }
 footer a { color: inherit; display: inline-flex; align-items: center; gap: .45rem; font-weight: 550; text-decoration: none; } footer a:hover { text-decoration: underline; }
-footer p { margin: .35rem 0; } footer .made-for { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; align-items: center; margin: .75rem 0; font-size: .9375rem; }
+footer p { margin: .35rem 0; } footer .risk { color: var(--text); font-size: .9375rem; } footer .made-for { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; align-items: center; margin: .75rem 0; font-size: .9375rem; }
 footer { background: var(--panel); padding: 1.25rem var(--gutter); border-top: 1px solid var(--line); color: var(--muted); font-size: .875rem; overflow-wrap: anywhere; }
 body > .notice { margin: 1rem var(--gutter) 0; }
 
