@@ -67,6 +67,10 @@ func TestNoSpoilers(t *testing.T) {
 		"aks-031": {"secrets user", "secrets-store.csi", "azure-keyvault-secrets-provider"},
 		"aks-032": {"donotschedule", "topologyspreadconstraints", "--zones"},
 		"aks-013": {"azure-pip-name", "sourceranges", "network contributor"},
+		"aks-041": {"model_version", "rollout", "winter", "december"},
+		"aks-042": {"sentences-2024", "sentences-2026", "embedding", "rollout"},
+		"aks-043": {"cronjob", "concurrencypolicy", "--only-if-better", "timezone:"},
+		"aks-044": {"networkpolicy", "podselector", "network policy"},
 	}
 	c, err := Load(akslab.Assets)
 	if err != nil {

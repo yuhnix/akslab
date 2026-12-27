@@ -19,9 +19,8 @@ use, and is checked before you go on.
 
 The web shop needs a setting `WELCOME_TEXT`. The hotel wants it to say `Welcome aboard`.
 
-> [!NOTE]
-> The model needs quota in your subscription, and may answer differently each time. The agent sends
-> the names, events and logs of this lab to the model. It costs a few cents at most.
+The model needs quota in your subscription, and may answer differently each time. The agent sends
+the names, events and logs of this lab to the model. It costs a few cents at most.
 
 ## Before you start
 

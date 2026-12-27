@@ -143,6 +143,22 @@ var wrong = map[string]map[string]func(*labtest.Site){
 		"works":        func(s *labtest.Site) { s.Running("system-0", "system-0") },
 		"other reason": func(s *labtest.Site) { s.Stuck("Failed", "Error: ImagePullBackOff") },
 	},
+	"aks-039": {"already deployed": func(s *labtest.Site) {
+		s.Write("{apiVersion: apps/v1, kind: Deployment, metadata: {name: predictor, namespace: akslab-app}}")
+	}},
+	"aks-040": {"already deployed": func(s *labtest.Site) {
+		s.Write("{apiVersion: apps/v1, kind: Deployment, metadata: {name: assistant, namespace: akslab-app}}")
+	}},
+	"aks-041": {
+		"works":       func(s *labtest.Site) { s.Running("system-0") },
+		"no forecast": func(s *labtest.Site) { s.Stuck("Unhealthy", "cannot ask the predictor: timed out") },
+	},
+	"aks-042": {
+		"works":     func(s *labtest.Site) { s.Running("system-0") },
+		"no answer": func(s *labtest.Site) { s.Stuck("Unhealthy", "cannot ask the assistant: timed out") },
+	},
+	"aks-043": {"not running": broken["not running"]},
+	"aks-044": {"not running": broken["not running"]},
 	"aks-027": broken,
 	"aks-028": broken,
 	"aks-029": broken,

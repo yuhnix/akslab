@@ -160,23 +160,25 @@ type Params struct {
 	Hours             int    `yaml:"hours"`
 	MaxPrefixLength   int    `yaml:"maxPrefixLength"`
 
-	Deployment  string `yaml:"deployment"` // other than the workload
-	Service     string `yaml:"service"`
-	Namespace   string `yaml:"namespace"` // other than the workload's
-	Kind        string `yaml:"kind"`
-	Name        string `yaml:"name"`
-	TimeZone    string `yaml:"timeZone"`
-	CPU         string `yaml:"cpu"`
-	Memory      string `yaml:"memory"`
-	Pods        string `yaml:"pods"`
-	MinReplicas int32  `yaml:"minReplicas"`
-	MaxReplicas int32  `yaml:"maxReplicas"`
-	Method      string `yaml:"method"`
-	Path        string `yaml:"path"`
-	Percent     int32  `yaml:"percent"`
-	Seconds     int32  `yaml:"seconds"`
-	MaxMiB      int    `yaml:"maxMiB"`
-	Zones       int    `yaml:"zones"`
+	Deployment  string   `yaml:"deployment"` // other than the workload
+	Service     string   `yaml:"service"`
+	Namespace   string   `yaml:"namespace"` // other than the workload's
+	Kind        string   `yaml:"kind"`
+	Name        string   `yaml:"name"`
+	TimeZone    string   `yaml:"timeZone"`
+	Claim       string   `yaml:"claim"`
+	ConfigMaps  []string `yaml:"configMaps"`
+	CPU         string   `yaml:"cpu"`
+	Memory      string   `yaml:"memory"`
+	Pods        string   `yaml:"pods"`
+	MinReplicas int32    `yaml:"minReplicas"`
+	MaxReplicas int32    `yaml:"maxReplicas"`
+	Method      string   `yaml:"method"`
+	Path        string   `yaml:"path"`
+	Percent     int32    `yaml:"percent"`
+	Seconds     int32    `yaml:"seconds"`
+	MaxMiB      int      `yaml:"maxMiB"`
+	Zones       int      `yaml:"zones"`
 	// Allowed and Denied are Kubernetes requests: "verb resource", or "verb
 	// resource everywhere" for all namespaces. A resource can have an API group,
 	// a part and a name: "pods/log", "deployments.apps:webshop".

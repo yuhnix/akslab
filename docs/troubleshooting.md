@@ -29,8 +29,8 @@ diagnostics with credentials removed.
 | AKS-033: the configuration stays `Non-Compliant` | `kubectl get kustomizations -A` shows why. With your own fork, check the branch and the path. |
 | AKS-036: `az aks update` refuses the metrics options | Remove the preview extension: `az extension remove --name aks-preview`. |
 | AKS-036: no numbers in Grafana | The first ones take five to ten minutes, and so do new roles. |
-| AKS-038: `InsufficientQuota` | Quota is per model and region. Choose another small model, or ask for quota in the portal. A lab of the last two days may [still hold it](cost-and-safety.md#how-a-lab-ends). |
-| AKS-038: the agent gets 401 or 403 | The role is still on its way. Delete the Job after five minutes and apply it again. |
+| AKS-038 or AKS-040: `InsufficientQuota` | Quota is per model and region. Choose another small model, or ask for quota in the portal. A lab of the last two days may [still hold it](cost-and-safety.md#how-a-lab-ends). |
+| AKS-038 or AKS-040: the model answers 401 or 403 | The role is still on its way. Delete the Job after five minutes and apply it again. |
 | `check` reports ERROR | It could not find out, for example because of an expired sign-in. It is not a verdict on your solution. |
 | Exit code 5 or `CLEANUP_PENDING` | Azure has not finished. The expiry service keeps trying; `akslab destroy` can be repeated safely. |
 | `CONFLICT` | Tags, name or registry disagree, so nothing is deleted. Inspect the group and follow the [manual procedure](cost-and-safety.md#emergency-manual-cleanup). |

@@ -16,7 +16,8 @@ ask, during the whole session; anything larger or extra is not in it. Create not
 outside `$RESOURCE_GROUP`, because AKSLab does not remove that.
 
 The advanced tutorials deploy a cluster, and you add services to it. The estimate includes
-those with a fixed price. Text for the model of AKS-038 costs a few cents and is not in it.
+those with a fixed price. Text for the models of AKS-038 and AKS-040 costs a few cents and is
+not in it.
 In AKS-036 EUR 6.60 of the estimate is the fee for one Grafana user, which counts per month
 and not per hour. Doing the lab twice in a month may count twice.
 
@@ -54,7 +55,7 @@ often a day behind.
 A key vault (AKS-004, AKS-031) remains in Azure's list of deleted vaults, at no cost. `destroy`
 and `cleanup` purge it. After removal by the janitor it stays there for seven days.
 
-The Azure OpenAI resource of AKS-038 also stays in a list of deleted resources, for 48 hours
+The Azure OpenAI resource of AKS-038 or AKS-040 also stays in a list of deleted resources, for 48 hours
 and at no cost. Until then it may keep its quota. To free that at once:
 `az cognitiveservices account list-deleted`, and then `az cognitiveservices account purge`.
 

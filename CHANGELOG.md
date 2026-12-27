@@ -4,6 +4,15 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0, a new ve
 commands, files and scenarios. What has been tried on live Azure, and what has not, is in the
 [README](README.md#what-is-verified).
 
+## Unreleased
+
+### Added
+
+- Six labs about machine learning, without graphics processors. The tutorials AKS-039 (an MLOps
+  pipeline: train, judge, serve and roll back a model) and AKS-040 (RAG: an assistant that
+  answers from your own documents, with Azure OpenAI), the incidents AKS-041 and AKS-042, and
+  the customer requests AKS-043 and AKS-044.
+
 ## 0.9.0-beta.1 (2026-12-27)
 
 The first version to download. It has the scope intended for 1.0; what is missing is proof on live

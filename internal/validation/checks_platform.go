@@ -3,8 +3,10 @@ package validation
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -83,6 +85,15 @@ func unchanged(ctx context.Context, t Target, p catalog.Params) (verdict, error)
 		var got *networkingv1.NetworkPolicy
 		if got, err = t.Kube.NetworkingV1().NetworkPolicies(ns).Get(ctx, p.Name, metav1.GetOptions{}); err == nil {
 			same = equality.Semantic.DeepEqual(want.Spec, got.Spec)
+		}
+	case "ConfigMap":
+		want, werr := kubernetes.Shipped[*corev1.ConfigMap](raw, ns, p.Name)
+		if werr != nil {
+			return verdict{}, werr
+		}
+		var got *corev1.ConfigMap
+		if got, err = t.Kube.CoreV1().ConfigMaps(ns).Get(ctx, p.Name, metav1.GetOptions{}); err == nil {
+			same = maps.Equal(want.Data, got.Data) && len(got.BinaryData) == 0
 		}
 	case "DNSEntry":
 		want, werr := kubernetes.ShippedDNSEntry(raw, ns, p.Name)
@@ -476,7 +487,7 @@ func cronJob(ctx context.Context, t Target, p catalog.Params) (verdict, error) {
 	}
 	evidence := []string{"schedule " + j.Spec.Schedule, "time zone " + zone, "overlap " + string(j.Spec.ConcurrencyPolicy)}
 	switch {
-	case strings.Join(strings.Fields(j.Spec.Schedule), " ") != p.Schedule:
+	case schedule(j.Spec.Schedule) != p.Schedule:
 		return fail("The job does not run at the agreed time.", evidence...)
 	case zone != p.TimeZone:
 		return fail("The job does not follow the customer's clock, so it shifts an hour in summer or winter.", evidence...)
@@ -486,6 +497,19 @@ func cronJob(ctx context.Context, t Target, p catalog.Params) (verdict, error) {
 		return fail("The job is suspended.", evidence...)
 	}
 	return pass("The job is planned as agreed.", evidence...)
+}
+
+// schedule writes a schedule in one way: numbers for the names of days.
+func schedule(s string) string {
+	f := strings.Fields(s)
+	if len(f) == 5 {
+		for i, day := range []string{"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"} {
+			if strings.EqualFold(f[4], day) {
+				f[4] = strconv.Itoa(i)
+			}
+		}
+	}
+	return strings.Join(f, " ")
 }
 
 // cronJobRan passes when the job has done its work once, whoever started it.
@@ -504,6 +528,13 @@ func cronJobRan(ctx context.Context, t Target, p catalog.Params) (verdict, error
 			calls := slices.ContainsFunc(j.Spec.Template.Spec.Containers, func(c corev1.Container) bool {
 				return strings.Contains(strings.Join(append(c.Command, c.Args...), " "), p.Pattern)
 			})
+			volume := p.Claim == "" || slices.ContainsFunc(j.Spec.Template.Spec.Volumes, func(v corev1.Volume) bool {
+				return v.PersistentVolumeClaim != nil && v.PersistentVolumeClaim.ClaimName == p.Claim
+			})
+			if j.Status.Succeeded > 0 && calls && !volume {
+				evidence = append(evidence, "job "+j.Name+" does not use the disk "+p.Claim)
+				continue
+			}
 			if j.Status.Succeeded > 0 && calls {
 				return pass("The job has run successfully.", "job "+j.Name)
 			}

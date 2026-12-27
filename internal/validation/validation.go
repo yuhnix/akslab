@@ -153,6 +153,8 @@ var checks = map[string]checkFunc{
 	"azure.ai.model":               modelReady,
 	"azure.ai.identity":            modelIdentity,
 	"kubernetes.jobResult":         jobResult,
+	"kubernetes.deploymentSetting": deploymentSetting,
+	"kubernetes.readsOnly":         readsOnly,
 
 	"azure.network.securityRules":   securityRules,
 	"azure.network.internalAddress": internalAddress,

@@ -659,6 +659,7 @@ func exercises() map[string]exercise {
 	maps.Copy(all, incidents())
 	maps.Copy(all, requests())
 	maps.Copy(all, advanced())
+	maps.Copy(all, machineLearning())
 	return all
 }
 

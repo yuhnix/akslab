@@ -2,7 +2,7 @@
 # Live acceptance of one scenario on one backend. THIS COSTS MONEY: it creates a
 # real AKS cluster in the enrolled subscription for one to two hours.
 #
-# Usage: AKSLAB_LIVE=yes scripts/live-acceptance.sh terraform|bicep [aks-001 ... aks-038]
+# Usage: AKSLAB_LIVE=yes scripts/live-acceptance.sh terraform|bicep [aks-001 ... aks-044]
 #        AKSLAB_LIVE=yes scripts/live-acceptance.sh manual aks-014
 #
 # Needs an initialized AKSLab configuration with a healthy expiry service. The cost
@@ -13,7 +13,7 @@ cd "$(dirname "$0")/.."
 usage="usage: live-acceptance.sh terraform|bicep [aks-NNN], or: manual aks-014"
 backend=${1:?$usage}
 scenario=${2:-aks-001}
-[[ $backend:$scenario =~ ^(terraform|bicep):aks-0(0[1-9]|1[0-35-9]|2[0-9]|3[0-8])$|^manual:aks-014$ ]] || { echo "$usage" >&2; exit 2; }
+[[ $backend:$scenario =~ ^(terraform|bicep):aks-0(0[1-9]|1[0-35-9]|2[0-9]|3[0-9]|4[0-4])$|^manual:aks-014$ ]] || { echo "$usage" >&2; exit 2; }
 [[ ${AKSLAB_LIVE:-} == yes ]] || { echo "refusing: set AKSLAB_LIVE=yes to approve a paid deployment" >&2; exit 3; }
 
 akslab=${AKSLAB_BIN:-bin/akslab}
@@ -21,7 +21,7 @@ out=evidence/$scenario-$backend-$(date -u +%Y%m%dT%H%M%SZ)
 mkdir -p "$out"
 started=no
 case $scenario in
-aks-007 | aks-010 | aks-014 | aks-03[3-8]) ttl=3h ;;
+aks-007 | aks-010 | aks-014 | aks-03[3-9] | aks-040) ttl=3h ;;
 *) ttl=2h ;;
 esac
 
@@ -253,6 +253,22 @@ repair_aks-038() {
     step "the agent has not succeeded yet (attempt $attempt)"
   done
   steps 4 4
+}
+repair_aks-039() { steps 1 5; }
+repair_aks-040() {
+  local attempt
+  steps 1 2
+  for attempt in $(seq 5); do
+    kubectl -n akslab-app delete job index --ignore-not-found
+    if steps 3 3; then break; fi
+    step "the index is not ready yet (attempt $attempt)"
+  done
+  steps 4 4
+  for attempt in $(seq 3); do # a language model does not always answer the same
+    kubectl -n akslab-app delete job exam --ignore-not-found
+    if steps 5 5 && grep -q '"right": 4' <<<"$(kubectl -n akslab-app logs job/exam)"; then break; fi
+    step "the exam has not been passed yet (attempt $attempt)"
+  done
 }
 
 az extension add --name azure-firewall --upgrade --only-show-errors

@@ -721,7 +721,7 @@ func alertRule(ctx context.Context, t Target, p catalog.Params) (verdict, error)
 // Assistants
 
 // modelReady passes when a model answers, for people and applications with a role only.
-func modelReady(ctx context.Context, t Target, _ catalog.Params) (verdict, error) {
+func modelReady(ctx context.Context, t Target, p catalog.Params) (verdict, error) {
 	r, err := t.one(ctx, typeModels)
 	if err != nil {
 		return verdict{}, err
@@ -743,6 +743,20 @@ func modelReady(ctx context.Context, t Target, _ catalog.Params) (verdict, error
 	for _, m := range models {
 		if m.Properties.ProvisioningState != "Succeeded" {
 			return fail(busy, "model "+m.Name+", state "+m.Properties.ProvisioningState)
+		}
+	}
+	if p.Pattern != "" {
+		special := regexp.MustCompile(p.Pattern)
+		var with, without bool
+		for _, m := range models {
+			if special.MatchString(m.Properties.Model.Name) {
+				with = true
+			} else {
+				without = true
+			}
+		}
+		if !with || !without {
+			return fail("Two kinds of models are needed: one that writes, and one that turns text into numbers.", "deployment "+models[0].Name)
 		}
 	}
 	if !a.Properties.DisableLocalAuth {
@@ -786,7 +800,7 @@ func modelIdentity(ctx context.Context, t Target, p catalog.Params) (verdict, er
 			continue
 		}
 		if len(creds) > 1 {
-			return fail("The identity also trusts something other than the agent.", "identity "+id.Name)
+			return fail("The identity also trusts something other than this service account.", "identity "+id.Name)
 		}
 		principal, err := azure.IdentityPrincipal(ctx, t.Azure, id.ID)
 		if err != nil {
@@ -797,16 +811,16 @@ func modelIdentity(ctx context.Context, t Target, p catalog.Params) (verdict, er
 			return verdict{}, err
 		}
 		if !slices.ContainsFunc(grants, func(g azure.Grant) bool { return g.AllowsData(useModel) }) {
-			return fail("The agent has an identity, but it may not use the model yet. "+propagation, describe(grants, complete)...)
+			return fail("The service account has an identity, but it may not use the model yet. "+propagation, describe(grants, complete)...)
 		}
 		for _, g := range grants {
 			if allowsAny(g, modelControl) || !safety.InScope(g.Scope, account.ID) {
-				return fail("The agent may do more than use this model.", describeGrant(g))
+				return fail("The service account may do more than use this model.", describeGrant(g))
 			}
 		}
-		return pass("The agent may use the model and nothing else.", describe(grants, complete)...)
+		return pass("The service account may use the model and nothing else.", describe(grants, complete)...)
 	}
-	return fail("No identity in the resource group trusts the service account of the agent yet.", "expected subject "+subject)
+	return fail("No identity in the resource group trusts the service account yet.", "expected subject "+subject)
 }
 
 // jobResult passes when a Job has finished and left the expected result behind.

@@ -76,7 +76,7 @@ browser you see the explanation, commands and result of each step together.
 
 ### Advanced tutorials
 
-AKS-033 to AKS-038 work the same way, but AKSLab deploys the cluster first, so they need
+AKS-033 to AKS-040 work the same way, but AKSLab deploys the cluster first, so they need
 `--iac`. `--ttl 3h` gives enough time. Some use services that a new subscription has not
 registered; `doctor` and `start` name them:
 
@@ -85,6 +85,7 @@ registered; `doctor` and `start` name them:
 | AKS-033 | Provider `Microsoft.KubernetesConfiguration` |
 | AKS-036 | Providers `Microsoft.Monitor`, `Microsoft.Dashboard`, `Microsoft.Insights` and `Microsoft.AlertsManagement`; `--accept-cost`; no CLI extension `aks-preview` |
 | AKS-038 | Provider `Microsoft.CognitiveServices`, and quota for a small Azure OpenAI model |
+| AKS-040 | The same, and quota for the embedding model `text-embedding-3-small` |
 
 ### In the browser
 

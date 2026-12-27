@@ -1,0 +1,112 @@
+apiVersion: akslab.io/v1alpha1
+kind: Scenario
+metadata:
+  id: aks-039
+  version: 0.1.0
+  title: An MLOps Pipeline
+  category: operations
+  difficulty: intermediate
+  mode: tutorial
+  status: experimental
+  summary: >-
+    An ice cream shop wants to know how many scoops it will sell tomorrow. Train a
+    model in your cluster, let it take an exam, serve it, refuse a worse one, and know
+    the way back.
+spec:
+  estimatedMinutes: 50
+  backends: [terraform, bicep]
+  prerequisites:
+    providers:
+      - Microsoft.ContainerService
+      - Microsoft.Compute
+      - Microsoft.Network
+      - Microsoft.ManagedIdentity
+      - Microsoft.Storage
+    minimumSystemNodes: 1
+    nodeOsDiskSizeGb: 64
+    approvedNodeSkus: [Standard_D4as_v5, Standard_D4as_v6]
+  infrastructure:
+    terraform: terraform
+    bicep: bicep/main.bicep
+    summary: AKS (Free tier, one system node) with the code and the sales figures of an ice cream shop
+  limits:
+    defaultTtlMinutes: 180
+    maximumTtlMinutes: 240
+    costClass: basic
+  pricing:
+    profile: aks-disk
+    assumptions:
+      internetEgressGiB: 1
+      loadBalancerDataGiB: 1
+  workload:
+    namespace: akslab-app
+    deployment: predictor
+    serviceAccount: default
+    replicas: 2
+  images:
+    # Azure Linux base image with Python; runs without root.
+    - name: tools
+      source: mcr.microsoft.com/azurelinux/base/python@sha256:1c2474330800aa8e2d29a823d4efbf55100360284a5823dd5fd74a14c10d6c37
+  setup:
+    operations:
+      - type: kubernetes.apply
+        params:
+          manifest: manifests/app.yaml
+      - type: expectInitialState
+        params:
+          condition: notDeployed
+          timeoutSeconds: 300
+  validation:
+    # Each check completes the step with the same title in steps.md.
+    checks:
+      - id: trained
+        title: Train the first model
+        type: kubernetes.jobResult
+        points: 20
+        required: true
+        params:
+          name: train-v1
+          pattern: '"version": "v1", "approved": true'
+      - id: served
+        title: Put it to work
+        type: kubernetes.deploymentSetting
+        points: 20
+        required: true
+        dependsOn: [trained]
+        params:
+          deployment: predictor
+          name: MODEL_VERSION
+          pattern: '^v[1-9]$'
+      - id: better
+        title: Train a better one
+        type: kubernetes.jobResult
+        points: 20
+        required: true
+        dependsOn: [served]
+        params:
+          name: train-v2
+          pattern: '"version": "v2", "approved": true'
+      - id: refused
+        title: Refuse a worse one
+        type: kubernetes.jobResult
+        points: 20
+        required: true
+        dependsOn: [better]
+        params:
+          name: train-v3
+          pattern: '"version": "v3", "approved": false'
+      - id: live
+        title: Go live, and know the way back
+        type: kubernetes.deploymentSetting
+        points: 20
+        required: true
+        dependsOn: [refused]
+        params:
+          deployment: predictor
+          name: MODEL_VERSION
+          pattern: '^v2$'
+  documents:
+    challenge: challenge.md
+    hints: hints.md
+    solution: solution.md
+    steps: steps.md

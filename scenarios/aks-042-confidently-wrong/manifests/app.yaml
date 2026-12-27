@@ -1,0 +1,410 @@
+# Placeholders are filled in by the engine, see docs/scenario-authoring.md.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: akslab-app
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: documents
+  namespace: akslab-app
+data:
+  opening-hours.md: |
+    # Opening hours
+
+    The reception is open every day from 8:00 to 20:00. In July and August it closes at 22:00.
+    Arriving later? Your key is in the box next to the door.
+  pets.md: |
+    # Pets
+
+    Your dog or cat is welcome, on a lead. A dog costs 4 euro per night, a cat stays for free.
+    Pets may not enter the wash house.
+  prices.md: |
+    # Prices
+
+    A pitch for a tent costs 24 euro per night, a pitch for a camper 32 euro. Electricity is included.
+    Children under four stay for free.
+  fire.md: |
+    # Fire and barbecue
+
+    A gas or electric barbecue is allowed. Charcoal and open fire are forbidden, because the dunes are
+    dry. The fire extinguishers hang next to every tap.
+  leaving.md: |
+    # Leaving
+
+    On the day of departure your pitch is free before 11:00. Bring the key back to the reception, and
+    take the rubbish to the containers near the gate.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rag
+  namespace: akslab-app
+data:
+  search.py: |
+    """What indexing and asking share. This embedding is a small stand-in for a real model: it
+    recognizes words and parts of words, not their meaning. What it has in common with a real
+    one is that a text becomes a list of numbers, and that similar texts give similar lists."""
+    import hashlib, re
+
+    SIZE = 512
+    MODELS = {"sentences-2024", "sentences-2026"}
+    COMMON = set("a an and are at be can do for from i in is it may my not of on or our the there to we what when where with you your".split())
+
+
+    def embed(model, text):
+        if model not in MODELS:
+            raise SystemExit(f"there is no embedding model {model}")
+        numbers = [0.0] * SIZE
+        for word in re.findall("[a-z]+", text.lower()):
+            if word in COMMON:
+                continue
+            for part in [word] + [word[i:i + 4] for i in range(len(word) - 3)]:
+                h = int.from_bytes(hashlib.blake2b(part.encode(), key=model.encode(), digest_size=4).digest(), "big")
+                numbers[h % SIZE] += 1 if h >> 31 else -1
+        length = sum(n * n for n in numbers) ** 0.5 or 1.0
+        return [round(n / length, 4) for n in numbers]
+
+
+    def similarity(a, b):
+        return sum(x * y for x, y in zip(a, b))
+  index.py: |
+    """Keeps the documents, each with its list of numbers, and finds the closest ones."""
+    import json, os, pathlib
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from search import SIZE, embed, similarity
+
+    MODEL = os.environ["EMBEDDING"]
+    documents = [{"source": p.name, "text": p.read_text().strip()} for p in sorted(pathlib.Path("/documents").glob("*.md"))]
+    for d in documents:
+        d["vector"] = embed(MODEL, d["text"])
+
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.answer(200, {"embedding": MODEL, "documents": [d["source"] for d in documents]})
+
+        def do_POST(self):
+            vector = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["vector"]
+            if len(vector) != SIZE:
+                return self.answer(400, {"error": f"expected {SIZE} numbers"})
+            found = sorted(({"source": d["source"], "text": d["text"], "score": round(similarity(vector, d["vector"]), 2)} for d in documents), key=lambda d: -d["score"])
+            self.answer(200, found[:3])
+
+        def answer(self, status, data):
+            body = json.dumps(data).encode() + b"\n"
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_):
+            pass
+
+
+    print(f"{len(documents)} documents, embedding {MODEL}, {SIZE} numbers each", flush=True)
+    ThreadingHTTPServer(("", 8080), Handler).serve_forever()
+  assistant.py: |
+    """Finds the document that belongs to a question. A real assistant would now let a language
+    model write the answer; this one quotes the document, because finding it is what matters here."""
+    import json, os, urllib.parse, urllib.request
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from search import embed
+
+    MODEL = os.environ["EMBEDDING"]
+    INDEX = os.environ["INDEX_URL"].rstrip("/")
+
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            url = urllib.parse.urlsplit(self.path)
+            try:
+                if url.path == "/healthz":
+                    with urllib.request.urlopen(INDEX + "/", timeout=3) as r:
+                        return self.answer(200, {"index": INDEX, "documents": len(json.load(r)["documents"])})
+                question = dict(urllib.parse.parse_qsl(url.query)).get("q", "")
+                if not question:
+                    return self.answer(400, {"error": "ask /ask?q=your+question"})
+                with urllib.request.urlopen(INDEX + "/search", json.dumps({"vector": embed(MODEL, question)}).encode(), timeout=5) as r:
+                    best = json.load(r)[0]
+            except OSError as e:
+                return self.answer(502, {"error": f"cannot reach the index: {e}"})
+            self.answer(200, {"answer": best["text"], "source": best["source"], "score": best["score"]})
+
+        def answer(self, status, data):
+            body = json.dumps(data).encode() + b"\n"
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_):
+            pass
+
+
+    print(f"embedding {MODEL}, index {INDEX}", flush=True)
+    ThreadingHTTPServer(("", 8080), Handler).serve_forever()
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: index-settings
+  namespace: akslab-app
+data:
+  EMBEDDING: sentences-2024
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: assistant-settings
+  namespace: akslab-app
+data:
+  EMBEDDING: sentences-2026
+  INDEX_URL: http://index:8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: index
+  namespace: akslab-app
+  labels:
+    app.kubernetes.io/name: index
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: index
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: index
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: ${image.tools}
+          command: [python3, -u, /code/index.py]
+          envFrom:
+            - configMapRef:
+                name: index-settings
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 4
+            failureThreshold: 2
+          resources:
+            requests:
+              cpu: 20m
+              memory: 48Mi
+            limits:
+              cpu: 500m
+              memory: 192Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: rag
+              mountPath: /code
+            - name: documents
+              mountPath: /documents
+      volumes:
+        - name: rag
+          configMap:
+            name: rag
+        - name: documents
+          configMap:
+            name: documents
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: index
+  namespace: akslab-app
+spec:
+  selector:
+    app.kubernetes.io/name: index
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: assistant
+  namespace: akslab-app
+  labels:
+    app.kubernetes.io/name: assistant
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: assistant
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: assistant
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: ${image.tools}
+          command: [python3, -u, /code/assistant.py]
+          envFrom:
+            - configMapRef:
+                name: assistant-settings
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 4
+            failureThreshold: 2
+          resources:
+            requests:
+              cpu: 20m
+              memory: 48Mi
+            limits:
+              cpu: 500m
+              memory: 192Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: rag
+              mountPath: /code
+      volumes:
+        - name: rag
+          configMap:
+            name: rag
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: assistant
+  namespace: akslab-app
+spec:
+  selector:
+    app.kubernetes.io/name: assistant
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: exam
+  namespace: akslab-app
+  labels:
+    app.kubernetes.io/name: exam
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: exam
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: exam
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: ${image.tools}
+          command: [python3, -u, -c]
+          args:
+            - |
+              """Asks the assistant questions of which we know the right document."""
+              import json, os, time, urllib.parse, urllib.request
+
+              QUESTIONS = [["What does a dog cost, and must it be on a lead?", "pets.md"], ["Is a charcoal barbecue allowed?", "fire.md"], ["What does a pitch for a tent cost?", "prices.md"], ["When is the reception open?", "opening-hours.md"]]
+
+
+              def say(text):
+                  with open("/run/app/status.new", "w") as f:
+                      f.write(text + "\n")
+                  os.replace("/run/app/status.new", "/run/app/status")
+                  print(text, flush=True)
+
+
+              while True:
+                  try:
+                      right = 0
+                      for question, document in QUESTIONS:
+                          with urllib.request.urlopen("http://assistant:8080/ask?" + urllib.parse.urlencode({"q": question}), timeout=5) as r:
+                              reply = json.load(r)
+                          right += reply["source"] == document
+                          print(f"{question} expected {document}, got {reply['source']} (score {reply['score']})", flush=True)
+                      say(("ok: " if right == len(QUESTIONS) else "only ") + f"{right} of {len(QUESTIONS)} questions lead to the right document")
+                  except (OSError, ValueError, KeyError) as e:
+                      say(f"cannot ask the assistant: {e}")
+                  time.sleep(10)
+          readinessProbe:
+            exec:
+              command: [/bin/sh, -c, "cat /run/app/status; grep -q '^ok' /run/app/status"]
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 2
+          resources:
+            requests:
+              cpu: 20m
+              memory: 48Mi
+            limits:
+              cpu: 500m
+              memory: 192Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: run
+              mountPath: /run/app
+      volumes:
+        - name: run
+          emptyDir: {}

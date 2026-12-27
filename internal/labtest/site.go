@@ -153,6 +153,16 @@ func New(t *testing.T, id string) *Site {
 		s.Node("system-0", "system", nil)
 		// The API server also makes a service account called default.
 		_ = s.Kube.Tracker().Add(&corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: "default", Namespace: Namespace}})
+		// The API server fills in the type of a Service.
+		services, err := s.Kube.CoreV1().Services(Namespace).List(context.Background(), metav1.ListOptions{})
+		s.must(err)
+		for _, v := range services.Items {
+			if v.Spec.Type == "" {
+				v.Spec.Type = corev1.ServiceTypeClusterIP
+				_, err := s.Kube.CoreV1().Services(Namespace).Update(context.Background(), &v, metav1.UpdateOptions{})
+				s.must(err)
+			}
+		}
 		// The API server gives every namespace a label with its name.
 		n, err := s.Kube.CoreV1().Namespaces().Get(context.Background(), Namespace, metav1.GetOptions{})
 		s.must(err)
@@ -264,7 +274,7 @@ func (s *Site) azureBaseline() {
 	case "aks-033":
 		s.Clear(ClusterID + "/providers/Microsoft.KubernetesConfiguration/extensions")
 		s.Clear(ClusterID + "/providers/Microsoft.KubernetesConfiguration/fluxConfigurations")
-	case "aks-036", "aks-038":
+	case "aks-036", "aks-038", "aks-040":
 		s.Clear(Group + "/resources")
 		s.Clear(ClusterID + "/providers/Microsoft.Insights/dataCollectionRuleAssociations")
 	case "aks-014": // nothing exists yet
@@ -389,6 +399,19 @@ func (s *Site) kubernetesBaseline() {
 		s.Stuck("Unhealthy", "Readiness probe failed: cannot reach the order data: curl exit 6, HTTP 000\n")
 	case "aks-011", "aks-012", "aks-013", "aks-020", "aks-026", "aks-027", "aks-028", "aks-029", "aks-032":
 		s.Running("system-0", "system-0")
+	case "aks-039", "aks-040": // the learner deploys the workload
+	case "aks-041":
+		s.Stuck("Unhealthy", "Readiness probe failed: the forecast of this week is 58% off, and 12% is allowed\n")
+		s.Ready("predictor", 2)
+	case "aks-042":
+		s.Stuck("Unhealthy", "Readiness probe failed: only 1 of 4 questions lead to the right document\n")
+		s.Ready("index", 1)
+		s.Ready("assistant", 1)
+	case "aks-043":
+		s.Running("system-0")
+	case "aks-044":
+		s.Running("system-0")
+		s.Ready("index", 1)
 	case "aks-034":
 		s.Running("system-0")
 	case "aks-035":

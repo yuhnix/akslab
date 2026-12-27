@@ -85,6 +85,8 @@ const uses = {
   'aks-031': ['vault', 'identity', 'aks'], 'aks-032': ['nodes', 'aks'],
   'aks-033': ['deploy', 'aks'], 'aks-034': ['svc', 'aks'], 'aks-035': ['network', 'aks'], 'aks-036': ['grafana', 'monitor', 'aks'],
   'aks-037': ['pod', 'role', 'aks'], 'aks-038': ['openai', 'identity', 'aks'],
+  'aks-039': ['pod', 'disk', 'aks'], 'aks-040': ['openai', 'identity', 'disk', 'aks'], 'aks-041': ['pod', 'aks'],
+  'aks-042': ['pod', 'aks'], 'aks-043': ['disk', 'pod', 'aks'], 'aks-044': ['network', 'pod', 'aks'],
 };
 const stepProducts = {
   'aks-014': ['network', 'identity', 'aks', 'role', 'deploy', 'address'],
@@ -94,6 +96,8 @@ const stepProducts = {
   'aks-036': ['monitor', 'grafana', 'aks', 'pod', 'monitor'],
   'aks-037': ['deploy', 'role', 'pod', 'pod', 'role'],
   'aks-038': ['openai', 'identity', 'pod', 'deploy'],
+  'aks-039': ['pod', 'deploy', 'pod', 'pod', 'deploy'],
+  'aks-040': ['openai', 'identity', 'disk', 'deploy', 'pod'],
 };
 const usesOf = (id) => uses[id] || ['aks'];
 

@@ -171,6 +171,12 @@ The first tutorial needs no `--iac`: `akslab start aks-014`. `akslab --help` lis
 | AKS-036 | Observability with Prometheus and Grafana | operations | tutorial | intermediate | EUR 8.10 |
 | AKS-037 | An MCP Server in AKS | identity | tutorial | intermediate | EUR 1.30 |
 | AKS-038 | An AI Agent in AKS | identity | tutorial | advanced | EUR 1.30 |
+| AKS-039 | An MLOps Pipeline | operations | tutorial | intermediate | EUR 1.30 |
+| AKS-040 | RAG: Answers From Your Own Documents | operations | tutorial | advanced | EUR 1.30 |
+| AKS-041 | The Forecast Nobody Trusts | operations | incident | intermediate | EUR 1.00 |
+| AKS-042 | Confidently Wrong | operations | incident | advanced | EUR 1.00 |
+| AKS-043 | A Fresh Model Every Monday | scheduling | request | intermediate | EUR 1.00 |
+| AKS-044 | Not for Guests | networking | request | advanced | EUR 1.00 |
 
 In an *incident* something is broken. In a *request* everything works, and a customer
 wants something new: you choose the design, and the running application must stay healthy.
@@ -178,6 +184,10 @@ A *tutorial* explains everything, in steps that are checked one by one. New to A
 with AKS-014, in the [web interface](#web-interface): you build a cluster yourself, from an
 empty resource group. The tutorials from AKS-033 on start with a running cluster and add
 something advanced to it.
+
+AKS-039 to AKS-044 are about machine learning: training, judging and serving models (MLOps),
+and answering questions from your own documents (RAG). They need no graphics processor. Only
+AKS-040 uses models of Azure OpenAI.
 
 Estimates are for a lifetime of two hours, or three for AKS-007, AKS-010 and all
 tutorials (`--ttl 3h`), in West Europe on 25 and 26 December 2026, including 21% tax and a cleanup margin. AKS-009 and
@@ -209,6 +219,7 @@ Details, limits and the emergency procedure: [cost and safety](docs/cost-and-saf
 | AKS-002 to AKS-013: the same | simulated | **not yet** |
 | AKS-015 to AKS-032: the same | simulated; eleven of them (015 to 017, 019 to 022, 025, 027 to 029) also on a local Kubernetes cluster, from the starting state to 100/100 with the commands in `solution.md` | **not yet** |
 | AKS-033 to AKS-038: every step, with the manifests from `steps.md` | simulated; AKS-034 (with upstream Istio 1.30) and AKS-037 also on a local Kubernetes cluster to 100/100; the agent of AKS-038 there with a stand-in for the model; of AKS-035 and AKS-036 only the applications and manifests | **not yet** |
+| AKS-039 to AKS-044: every step and solution, with the documented manifests | simulated; the programs also ran in local containers, with a stand-in for the models of AKS-040; a real Kubernetes API server accepted the manifests. Not on a complete cluster, so disks, schedules and the network policy of AKS-044 were not tried | **not yet** |
 | Expiry service: script against simulated Azure, registry against Azurite | tested | installed, sweeping, uninstalled and installed again; removal of an expired lab **not yet** |
 | Real cost compared with the estimate | – | **not yet** |
 

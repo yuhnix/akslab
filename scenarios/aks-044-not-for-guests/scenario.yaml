@@ -1,0 +1,99 @@
+apiVersion: akslab.io/v1alpha1
+kind: Scenario
+metadata:
+  id: aks-044
+  version: 0.1.0
+  title: Not for Guests
+  category: networking
+  difficulty: advanced
+  mode: request
+  status: experimental
+  summary: >-
+    The staff of a camping site has an assistant that knows all documents, salaries
+    included. Now guests want one too. Build it so that it cannot tell what guests may
+    not know.
+spec:
+  estimatedMinutes: 45
+  backends: [terraform, bicep]
+  prerequisites:
+    providers:
+      - Microsoft.ContainerService
+      - Microsoft.Compute
+      - Microsoft.Network
+      - Microsoft.ManagedIdentity
+      - Microsoft.Storage
+    minimumSystemNodes: 1
+    nodeOsDiskSizeGb: 64
+    approvedNodeSkus: [Standard_D4as_v5, Standard_D4as_v6]
+  infrastructure:
+    terraform: terraform
+    bicep: bicep/main.bicep
+    summary: AKS (Free tier, one system node) that enforces network policies, with an assistant for the staff
+  limits:
+    defaultTtlMinutes: 120
+    maximumTtlMinutes: 240
+    costClass: basic
+  pricing:
+    profile: aks-basic
+    assumptions:
+      internetEgressGiB: 1
+      loadBalancerDataGiB: 1
+  workload:
+    namespace: akslab-app
+    deployment: assistant
+    serviceAccount: default
+    replicas: 1
+  images:
+    # Azure Linux base image with Python; runs without root.
+    - name: tools
+      source: mcr.microsoft.com/azurelinux/base/python@sha256:1c2474330800aa8e2d29a823d4efbf55100360284a5823dd5fd74a14c10d6c37
+  setup:
+    operations:
+      - type: kubernetes.apply
+        params:
+          manifest: manifests/app.yaml
+      # A request starts from a working application.
+      - type: expectInitialState
+        params:
+          condition: workloadHealthy
+          timeoutSeconds: 600
+  validation:
+    checks:
+      - id: public-documents
+        title: Only public documents for guests
+        type: kubernetes.readsOnly
+        points: 25
+        required: true
+        params:
+          deployment: public-index
+          configMaps: [rag, documents-public]
+      - id: public-assistant
+        title: Assistant for guests runs
+        type: kubernetes.deploymentSetting
+        points: 25
+        required: true
+        params:
+          deployment: public-assistant
+          name: INDEX_URL
+          pattern: '^http://public-index(\.akslab-app(\.svc(\.cluster\.local)?)?)?:8080/?$'
+      - id: staff-only
+        title: Index of the staff closed to others
+        type: kubernetes.networkPolicy
+        points: 30
+        required: true
+        params:
+          deployment: index
+          port: 8080
+      - id: application-ready
+        title: Assistant of the staff still ready
+        type: kubernetes.workloadReady
+        points: 20
+        required: true
+        params:
+          image: tools
+          timeoutSeconds: 90
+          allowMoreReplicas: true
+  documents:
+    challenge: challenge.md
+    hints: hints.md
+    solution: solution.md
