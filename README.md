@@ -6,9 +6,9 @@ you a ticket, lets you investigate with your own tools, checks the result and
 removes everything.
 
 > [!WARNING]
-> **Pre-release.** Everything that can be tested without Azure is tested. No
-> scenario has been accepted on live Azure yet, so all are marked `experimental` and
-> there is no release. Only AKS-001 and AKS-014 have been deployed at all. See
+> **Beta.** Everything that can be tested without Azure is tested. No scenario has passed
+> the full acceptance on live Azure yet, so all are marked `experimental`. Only AKS-001 and
+> AKS-014 have been deployed at all. See
 > [what is verified](#what-is-verified).
 
 > [!IMPORTANT]
@@ -19,14 +19,16 @@ removes everything.
 
 ## Requirements
 
-**To build:** Linux or WSL2, with
+You need Linux or WSL2. A [download](https://github.com/yuhnix/akslab/releases) runs as it is.
+
+**To build it yourself:**
 
 | Tool | Version | |
 |---|---|---|
 | [Go](https://go.dev/doc/install) | 1.26 or later | `go version` |
 | Git and `make` | any | in every Linux distribution |
 
-That is enough to build AKSLab and look through the scenarios with `akslab list` and
+That is enough to look through the scenarios with `akslab list` and
 `akslab describe aks-001`. Node.js, Docker and a C compiler are not needed.
 
 **To do labs**, also:
@@ -44,7 +46,19 @@ lab in more detail. Something wrong? See [troubleshooting](docs/troubleshooting.
 
 ## Quick start
 
-**1. Build**
+**1. Install**
+
+Download the archive for your computer from the
+[releases](https://github.com/yuhnix/akslab/releases): `amd64` for most, `arm64` for ARM. In
+the directory of the download:
+
+```console
+$ tar xzf akslab_*_linux_amd64.tar.gz
+$ install -D akslab_*_linux_amd64/akslab ~/.local/bin/akslab    # or any other directory in your PATH
+$ akslab --version
+```
+
+Or build it from the source:
 
 ```console
 $ git clone https://github.com/yuhnix/akslab.git && cd akslab
@@ -53,7 +67,7 @@ $ install -D bin/akslab ~/.local/bin/akslab    # or any other directory in your 
 $ akslab --version
 ```
 
-To update later: `git pull`, and repeat the last three commands. If `akslab` is not found,
+To update a build later: `git pull`, and repeat the last three commands. If `akslab` is not found,
 `~/.local/bin` is not in your `PATH`.
 
 **2. Set up, once**

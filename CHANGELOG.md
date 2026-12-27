@@ -1,41 +1,67 @@
 # Changelog
 
-## Unreleased
+Versions follow [Semantic Versioning](https://semver.org/). Before 1.0, a new version may change
+commands, files and scenarios. What has been tried on live Azure, and what has not, is in the
+[README](README.md#what-is-verified).
 
-First implementation. Not accepted on live Azure.
+## 0.9.0-beta.1 (2026-12-27)
 
-- CLI with `init`, `doctor`, `bootstrap`, `list`, `describe`, `estimate`, `start`,
-  `status`, `challenge`, `context`, `hint`, `check`, `solution`, `reset`, `destroy`
-  and `cleanup`.
+The first version to download. It has the scope intended for 1.0; what is missing is proof on live
+Azure, so every scenario is still `experimental`.
+
+### Added
+
+**Scenarios**: from 1 to 38.
+
+- Twenty-one incidents and tasks, in which something is broken or must be built or maintained:
+  AKS-002 to AKS-010 about disks, node pools, workload identity, address space, access,
+  upgrades, private clusters, firewalls and hub-and-spoke networks, and AKS-015 to AKS-026
+  about Services, memory, quotas, network policies, autoscaling, roles, probes, security groups,
+  DNS, webhooks and internal load balancers.
+- Nine customer requests, in which nothing is broken: AKS-011 to AKS-013 and AKS-027 to
+  AKS-032, such as shared storage, a maintenance window, a nightly job and availability zones.
+- Seven tutorials with explained steps that are checked one by one. In AKS-014 you build a
+  cluster from an empty resource group. AKS-033 to AKS-038 cover GitOps with Flux, Istio, Cilium,
+  managed Prometheus and Grafana, an MCP server, and an AI agent with Azure OpenAI.
+
+**Web interface**: `akslab web`, on your own computer only.
+
+- Do a whole lab in the browser: choose, approve the cost, start, read the ticket, check, destroy.
+- Install, update and check the expiry service.
+- Light and dark mode.
+- Hints and results lead to the complete solution. In the terminal, the last hint does so too.
+
+**Labs**
+
+- Private clusters, network policies with Cilium, extra node pools and VMs, key vaults,
+  firewalls, and the previous Kubernetes minor version.
+- Prices for these, and a separate permission in the configuration for expensive ones.
+
+**Documentation**
+
+- Requirements, installation and first steps at the top of the README.
+- A clear notice that use is at your own risk and that costs are estimates.
+
+### Changed
+
+- Approving a D4as VM size also approves the D2as size of the same series.
+- `destroy` also waits for node resource groups with a name that the learner chose.
+
+### Fixed
+
+- Installing the expiry service again after an uninstall failed with "A jobSchedule with same id
+  already exists".
+
+### Upgrading
+
+Destroy a running lab before you install this version. A session belongs to the version of the
+scenario it was started with.
+
+## 0.1.0 (2026-12-25, source only)
+
+- CLI with `init`, `doctor`, `bootstrap`, `list`, `describe`, `estimate`, `start`, `status`,
+  `challenge`, `context`, `hint`, `check`, `solution`, `reset`, `destroy` and `cleanup`.
 - Terraform and Bicep backends with one input and output contract.
-- Cloud-side expiry service with a session registry.
-- Retail estimates in EUR from the Azure Retail Prices API.
-- Fixed: installing the expiry service again after an uninstall failed with "A jobSchedule
-  with same id already exists".
-- `akslab web`: an optional browser interface on the loopback address. It can also install,
-  update and check the expiry service, and shows official Azure and Kubernetes icons.
-- A tutorial, AKS-014: a customer with nothing in Azure wants a cluster, and the learner
-  builds it step by step from an empty resource group. `destroy` now also waits for node
-  resource groups with a name of the learner's choosing.
-- Customer requests, a new kind of scenario in which nothing is broken: AKS-011 (shared
-  storage), AKS-012 (automatic updates in a maintenance window) and AKS-013 (a fixed
-  public address for one partner).
-- Eighteen more scenarios, AKS-015 to AKS-032. Twelve incidents: a Service without Pods, memory
-  limits, quotas, a full disk, network policies, autoscaling, Kubernetes roles, health
-  probes, network security groups, cluster DNS, admission webhooks and internal load
-  balancers. Six customer requests: a nightly job, a limited namespace, autoscaling, a copy
-  of a disk, vault secrets as files and availability zones.
-- Six tutorials about advanced setups, AKS-033 to AKS-038: GitOps with Flux, the Istio add-on,
-  Cilium with rules about names and HTTP, managed Prometheus and Grafana, an MCP server, and
-  an AI agent with Azure OpenAI. AKSLab deploys the cluster; the learner adds the rest.
-- Clusters can enforce network policies, with Azure CNI powered by Cilium.
-- Ten other scenarios, AKS-001 to AKS-010, all `experimental`: registry access, disks, node
-  pools, workload identity, address space, namespace access, upgrades, private
-  clusters, firewall egress and hub-and-spoke networks.
-- Scenarios can use a private cluster, extra 2-vCPU nodes or VMs, a key vault, a
-  firewall and the previous Kubernetes minor version. Approving a D4as size also
-  approves the D2as size of the same series.
-- `akslab web` has a button for light and dark mode, and leads from the hints and the result
-  to the complete solution. In the terminal the last hint does so too.
-
-Schema versions: scenario `akslab.io/v1alpha1`, outputs 1, report 1, registry 1.
+- An expiry service in Azure that removes labs when their time is up.
+- Estimates in EUR from the Azure Retail Prices API.
+- AKS-001, The Forbidden Registry.

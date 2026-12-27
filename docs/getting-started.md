@@ -2,8 +2,7 @@
 
 ## 1. What you need
 
-- Linux or WSL2, with Go 1.26 or later, Git and `make` to
-  [build AKSLab](../README.md#quick-start).
+- Linux or WSL2, and a [download or your own build of AKSLab](../README.md#quick-start).
 - **A dedicated Azure subscription** with nothing else in it, pay-as-you-go or
   another type with at least 8 free vCPUs of the Dasv5 or Dasv6 family in your region.
   With only Dasv6 quota, add `--vm-size Standard_D4as_v6` to `init`. Every scenario
