@@ -58,7 +58,7 @@ Download the archive for your computer from the
 |---|---|
 | Linux or WSL2, Intel or AMD | `linux_amd64` |
 | Linux or WSL2, ARM | `linux_arm64` |
-| Mac with Apple silicon (M1 or later) | `macos_arm64`, in releases after 0.9.0-beta.1 |
+| Mac with Apple silicon (M1 or later) | `macos_arm64` |
 
 In the directory of the download, with the name of your archive:
 

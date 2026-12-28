@@ -4,7 +4,7 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0, a new ve
 commands, files and scenarios. What has been tried on live Azure, and what has not, is in the
 [README](README.md#what-is-verified).
 
-## Unreleased
+## 0.9.0-beta.2 (2026-12-28)
 
 ### Added
 
