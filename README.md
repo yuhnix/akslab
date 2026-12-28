@@ -1,9 +1,11 @@
 # AKSLab
 
-Practise AKS incidents on real infrastructure. AKSLab deploys a deliberately broken
-Azure Kubernetes Service environment in **your own dedicated subscription**, gives
-you a ticket, lets you investigate with your own tools, checks the result and
-removes everything.
+Learn Azure Kubernetes Service by doing, on real infrastructure. In 44 labs you repair
+incidents, build what a customer asks for, keep a platform running, and follow tutorials: from
+your first cluster to GitOps, service mesh, observability, AI agents, MLOps and RAG.
+
+AKSLab deploys the lab in **your own dedicated subscription**, gives you a ticket or explained
+steps, lets you work with your own tools, checks the result and removes everything.
 
 > [!WARNING]
 > **Beta.** Everything that can be tested without Azure is tested. No scenario has passed
@@ -19,14 +21,15 @@ removes everything.
 
 ## Requirements
 
-You need Linux or WSL2. A [download](https://github.com/yuhnix/akslab/releases) runs as it is.
+You need Linux, WSL2 or a Mac with Apple silicon (macOS 12 or later; [new, and not tried with a
+lab yet](#what-is-verified)). A [download](https://github.com/yuhnix/akslab/releases) runs as it is.
 
 **To build it yourself:**
 
 | Tool | Version | |
 |---|---|---|
 | [Go](https://go.dev/doc/install) | 1.26 or later | `go version` |
-| Git and `make` | any | in every Linux distribution |
+| Git and `make` | any | in every Linux distribution; on a Mac: `xcode-select --install` |
 
 That is enough to look through the scenarios with `akslab list` and
 `akslab describe aks-001`. Node.js, Docker and a C compiler are not needed.
@@ -35,7 +38,7 @@ That is enough to look through the scenarios with `akslab list` and
 
 | What | Details |
 |---|---|
-| [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli-linux) | tested with 2.94 |
+| [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) | tested with 2.94 |
 | `kubectl` and `kubelogin` | `sudo az aks install-cli` installs both |
 | Bicep **or** Terraform | `az bicep install`, or [Terraform](https://developer.hashicorp.com/terraform/install) 1.9 or later. One is enough; on the command line choose with `--iac bicep` or `--iac terraform` |
 | A dedicated Azure subscription | with nothing else in it, and at least 8 free vCPUs of the Dasv5 or Dasv6 family |
@@ -49,12 +52,20 @@ lab in more detail. Something wrong? See [troubleshooting](docs/troubleshooting.
 **1. Install**
 
 Download the archive for your computer from the
-[releases](https://github.com/yuhnix/akslab/releases): `amd64` for most, `arm64` for ARM. In
-the directory of the download:
+[releases](https://github.com/yuhnix/akslab/releases):
+
+| Computer | Archive |
+|---|---|
+| Linux or WSL2, Intel or AMD | `linux_amd64` |
+| Linux or WSL2, ARM | `linux_arm64` |
+| Mac with Apple silicon (M1 or later) | `macos_arm64`, in releases after 0.9.0-beta.1 |
+
+In the directory of the download, with the name of your archive:
 
 ```console
 $ tar xzf akslab_*_linux_amd64.tar.gz
-$ install -D akslab_*_linux_amd64/akslab ~/.local/bin/akslab    # or any other directory in your PATH
+$ mkdir -p ~/.local/bin                                 # or any other directory in your PATH
+$ install akslab_*_linux_amd64/akslab ~/.local/bin/
 $ akslab --version
 ```
 
@@ -63,12 +74,24 @@ Or build it from the source:
 ```console
 $ git clone https://github.com/yuhnix/akslab.git && cd akslab
 $ make build                                   # makes bin/akslab
-$ install -D bin/akslab ~/.local/bin/akslab    # or any other directory in your PATH
+$ mkdir -p ~/.local/bin                        # or any other directory in your PATH
+$ install bin/akslab ~/.local/bin/
 $ akslab --version
 ```
 
-To update a build later: `git pull`, and repeat the last three commands. If `akslab` is not found,
+To update a build later: `git pull`, and repeat the commands from `make build` on. If `akslab` is not found,
 `~/.local/bin` is not in your `PATH`.
+
+**On a Mac**, three things differ:
+
+- `~/.local/bin` is normally not in your `PATH`. Add it once, and open a new terminal:
+  `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc`
+- The download is not signed with an Apple certificate, so macOS may refuse to open it. After
+  checking it against `SHA256SUMS` (`shasum -a 256 akslab_*.tar.gz`), allow it with
+  `xattr -d com.apple.quarantine ~/.local/bin/akslab`. Your own build does not need this.
+- Some commands in the labs end with a `# comment`, which zsh does not accept when you paste it.
+  Turn that on with `setopt interactive_comments`, also in `~/.zshrc` if you like. This applies to
+  zsh on Linux too.
 
 **2. Set up, once**
 
@@ -213,6 +236,7 @@ Details, limits and the emergency procedure: [cost and safety](docs/cost-and-saf
 |---|---|---|
 | Browser interface: access, approval, one operation at a time | tested with a simulated lab | used once, on 2026-12-25 |
 | CLI, session states, cost math, ownership checks | tested | start and destroy, once per backend, with AKS-001 |
+| macOS on Apple silicon | builds; the tests and the download run on a Mac in CI | **not yet** |
 | Terraform and Bicep: valid, same inputs, same key settings | tested | AKS-001 deployed once per backend (2026-12-25); the others **not yet** |
 | AKS-014: the tutorial, from an empty group to a public web page, and its removal | simulated | done once, 100/100 (2026-12-25) |
 | AKS-001: fault, validation, forbidden workarounds | simulated | fault and pre-repair score (15/100) shown; repair and workarounds **not yet** |

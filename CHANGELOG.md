@@ -12,6 +12,12 @@ commands, files and scenarios. What has been tried on live Azure, and what has n
   pipeline: train, judge, serve and roll back a model) and AKS-040 (RAG: an assistant that
   answers from your own documents, with Azure OpenAI), the incidents AKS-041 and AKS-042, and
   the customer requests AKS-043 and AKS-044.
+- A download for Macs with Apple silicon. It is not signed with an Apple certificate; the
+  [README](README.md#quick-start) tells how to allow it.
+
+### Changed
+
+- The README and `akslab --help` describe all kinds of labs, not only incidents.
 
 ## 0.9.0-beta.1 (2026-12-27)
 

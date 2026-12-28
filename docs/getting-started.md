@@ -2,7 +2,7 @@
 
 ## 1. What you need
 
-- Linux or WSL2, and a [download or your own build of AKSLab](../README.md#quick-start).
+- Linux, WSL2 or a Mac with Apple silicon, and a [download or your own build of AKSLab](../README.md#quick-start).
 - **A dedicated Azure subscription** with nothing else in it, pay-as-you-go or
   another type with at least 8 free vCPUs of the Dasv5 or Dasv6 family in your region.
   With only Dasv6 quota, add `--vm-size Standard_D4as_v6` to `init`. Every scenario
@@ -25,7 +25,8 @@ itself. Leaving out `--authorized-ip` opens the lab API server to every address,
 although it still requires an Entra sign-in.
 
 Region, allowed VM sizes, lifetimes and cost limits are in
-`~/.config/akslab/config.yaml`.
+`~/.config/akslab/config.yaml`; on a Mac in
+`~/Library/Application Support/akslab/config.yaml`.
 
 ## 3. Install the expiry service
 
@@ -121,6 +122,8 @@ it ends with exit code 5, the expiry service keeps trying; check `akslab status`
 $ akslab bootstrap --uninstall
 $ rm -r ~/.config/akslab ~/.local/share/akslab
 ```
+
+On a Mac, both are in one directory: `rm -r ~/Library/"Application Support"/akslab`.
 
 ## In scripts
 

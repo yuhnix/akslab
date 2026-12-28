@@ -119,10 +119,11 @@ func exitCode(err error) int {
 func (a *app) root() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "akslab",
-		Short: "Hands-on incident training on real AKS clusters in your own Azure subscription",
-		Long: `AKSLab deploys a real, deliberately broken AKS environment in your own dedicated
-Azure subscription, lets you repair it with your own tools, validates the result
-and removes everything afterwards. Sessions cost money while they exist.
+		Short: "Hands-on AKS labs on real clusters in your own Azure subscription",
+		Long: `AKSLab deploys a real AKS lab in your own dedicated Azure subscription: an incident
+to repair, a customer request to build, or a tutorial with explained steps. You work
+with your own tools; AKSLab checks the result and removes everything afterwards.
+Sessions cost money while they exist.
 
 Exit codes: 0 success, 1 failure, 2 invalid input, 3 preflight or safety block,
 4 validation failed, 5 cleanup incomplete.`,

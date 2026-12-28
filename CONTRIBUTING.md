@@ -49,7 +49,7 @@ Not covered by the script, to be done by hand before a release:
   lifetime and confirm that both resource groups disappear;
 - interrupting `start` during the deployment, and `destroy` halfway;
 - comparing the bill with the estimate, one or two days later;
-- a clean Linux installation that follows only the documentation.
+- a clean Linux installation, and a Mac, that follow only the documentation.
 
 ## Release
 
@@ -59,7 +59,7 @@ Compiling is not a reason to release; live evidence is. Before a release:
 - [ ] an abandoned lab was removed by the expiry service alone;
 - [ ] nothing outside the session was changed or deleted;
 - [ ] observed cost and known limitations are documented;
-- [ ] a new user completed the documented workflow on a clean Linux system.
+- [ ] a new user completed the documented workflow on a clean Linux system and on a Mac.
 
 Then set the scenario status to `validated`, update `CHANGELOG.md`, tag, and run
 `make release VERSION=x.y.z`.

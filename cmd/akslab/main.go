@@ -1,4 +1,4 @@
-// Command akslab is hands-on incident training on real Azure Kubernetes Service
+// Command akslab is a set of hands-on labs on real Azure Kubernetes Service
 // clusters in your own subscription.
 package main
 

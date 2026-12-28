@@ -20,6 +20,8 @@ release is supported.
 | `~/.local/share/akslab/` (mode 0700) | sessions, reports, IaC state, kubeconfig | none; the kubeconfig calls `kubelogin` |
 | Table `akslabsessions` in your subscription | session registry | none; Entra access only |
 
+On a Mac, both directories are `~/Library/Application Support/akslab/`.
+
 The ownership nonce in these files is an identifier against mistakes, not a secret
 that protects against somebody who already has write access to your subscription.
 
